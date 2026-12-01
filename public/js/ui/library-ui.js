@@ -138,12 +138,17 @@ export class LibraryUI {
       this.suggestRev++;
     }
     this.rev++;
-    // Only redraw the visible row if this track is currently mounted in the viewport (avoids rebuilding 40 rows for off-screen background analysis)
+    // Only redraw visible row(s) matching this track (avoids rebuilding 40 rows for off-screen background analysis)
     if (this._rowMap?.size) {
-      let dirtyIdx = -1;
-      for (const [idx] of this._rowMap) { if (this.rows[idx]?.id === t.id) { dirtyIdx = idx; break; } }
-      if (dirtyIdx >= 0) {
-        (this._dirtyRowIdxs ||= new Set()).add(dirtyIdx);
+      let anyVisible = false;
+      for (const [idx] of this._rowMap) {
+        if (this.rows[idx]?.id === t.id) {
+          if (prev && this.rows[idx] !== prev) Object.assign(this.rows[idx], t);
+          (this._dirtyRowIdxs ||= new Set()).add(idx);
+          anyVisible = true;
+        }
+      }
+      if (anyVisible) {
         this._rowsRaf ||= requestAnimationFrame(() => {
           this._rowsRaf = 0;
           const idxs = this._dirtyRowIdxs; this._dirtyRowIdxs = null;
@@ -151,7 +156,7 @@ export class LibraryUI {
           const ctx = this.rowContext();
           for (const i of idxs) {
             const oldRow = this._rowMap.get(i);
-            if (!oldRow || !this.rows[i]) continue;
+            if (!oldRow || !oldRow.isConnected || !this.rows[i]) continue;
             const nextRow = this.buildRow(i, ctx);
             if (nextRow._art) { nextRow.firstArt.style.backgroundImage = nextRow._art; nextRow._art = null; }
             oldRow.replaceWith(nextRow);

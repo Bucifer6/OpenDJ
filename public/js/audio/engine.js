@@ -443,15 +443,15 @@ export class Channel extends Emitter {
     this._busConnected = on;
     try {
       if (on) {
-        this.busOut.connect(this.engine.musicBus);
-        this.fx.wetOut.connect(this.engine.musicBus);
-        this.cueSend.connect(this.engine.cueBus);
-        if (this.cueSend2 && this.engine.cueBus2) this.cueSend2.connect(this.engine.cueBus2);
+        try { this.busOut.connect(this.engine.musicBus); } catch { /* */ }
+        try { this.fx.wetOut.connect(this.engine.musicBus); } catch { /* */ }
+        try { this.cueSend.connect(this.engine.cueBus); } catch { /* */ }
+        if (this.cueSend2 && this.engine.cueBus2) { try { this.cueSend2.connect(this.engine.cueBus2); } catch { /* */ } }
       } else {
-        this.busOut.disconnect(this.engine.musicBus);
-        this.fx.wetOut.disconnect(this.engine.musicBus);
-        this.cueSend.disconnect(this.engine.cueBus);
-        if (this.cueSend2 && this.engine.cueBus2) this.cueSend2.disconnect(this.engine.cueBus2);
+        try { this.busOut.disconnect(this.engine.musicBus); } catch { /* */ }
+        try { this.fx.wetOut.disconnect(this.engine.musicBus); } catch { /* */ }
+        try { this.cueSend.disconnect(this.engine.cueBus); } catch { /* */ }
+        if (this.cueSend2 && this.engine.cueBus2) { try { this.cueSend2.disconnect(this.engine.cueBus2); } catch { /* */ } }
       }
     } catch { /* already connected/disconnected */ }
   }
@@ -567,7 +567,10 @@ export class Engine extends Emitter {
     let hiddenTimer = null;
     let idleSuspendTimer = null;
     const isBusy = () => this.automixDriving || this.decks.some((d) => d.playing || d.scratching || d.loading);
-    const isAudioNeeded = () => isBusy() || this.recording || !!this.mic?.enabled || !!this._dvsRunning || this.channels.some((c) => c?.fx?.on);
+    const isAudioNeeded = () => isBusy() || this.recording || !!this.micOn || !!this._dvsRunning
+      || this.decks.some((d) => d.hotPreview >= 0)
+      || this.channels.some((c) => c?.fx?.on)
+      || !!this.sampler?.slots?.some((s) => s.playing);
     const scheduleIdleSuspend = () => {
       clearTimeout(idleSuspendTimer);
       if (this._offline || !this.ctx || typeof this.ctx.suspend !== 'function' || isAudioNeeded()) return;
@@ -575,7 +578,7 @@ export class Engine extends Emitter {
         if (!isAudioNeeded() && this.ctx?.state === 'running') {
           this.ctx.suspend().catch(() => {});
         }
-      }, 10_000);
+      }, 120_000);
     };
     const syncHiddenTimer = () => {
       if (document.hidden && isBusy()) {

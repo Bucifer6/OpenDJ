@@ -17,7 +17,7 @@ class DvsDecoderProcessor extends AudioWorkletProcessor {
     this.trim = 1;
     this.deckPort = null; this.lastSent = null;
     this.statusEvery = Math.round(sampleRate / 30); this.statusCount = 0;
-    this._vEvery = Math.round(sampleRate / 30); this._vCount = 0; this._lastSig = false;
+    this._vEvery = Math.round(sampleRate / 30); this._vCount = 0; this._lastSig = false; this._lastVNonZero = false;
     this.peak = 0;
     this.port.onmessage = (e) => this.onMessage(e.data);
   }
@@ -50,14 +50,19 @@ class DvsDecoderProcessor extends AudioWorkletProcessor {
         this.lastSent = vv;
       }
     } else if (this.deckPort && this.lastSent !== null) { this.deckPort.postMessage({ type: 'scratch', value: null }); this.lastSent = null; }
-    // When deckPort handles audio-thread velocity directly, only send main-thread 'v' updates at ~30 Hz (or immediately on ABS lock / signal transitions)
+    // When deckPort handles audio-thread velocity directly, send main-thread 'v' updates at ~30 Hz while active
+    // and immediately on signal changes or zero-crossing (needle lift) so deck.playing stops without lag.
     const sigChanged = !!d.signal !== this._lastSig;
     this._lastSig = !!d.signal;
+    const vNonZero = Math.abs(v) >= 1e-3;
+    const stoppedNow = this._lastVNonZero && !vNonZero;
     this._vCount += L.length;
-    const needV = !this.deckPort || (this.mode === 'abs' && d.lock) || sigChanged || (external && d.signal && this._vCount >= this._vEvery);
+    const needV = !this.deckPort || (this.mode === 'abs' && d.lock) || sigChanged || stoppedNow
+      || (external && (d.signal || vNonZero || this._lastVNonZero) && this._vCount >= this._vEvery);
     if (needV) {
       this._vCount = 0;
-      this.port.postMessage({ type: 'v', v, speed: d.speed, sig: d.signal, pos: d.position, lock: d.lock, t: currentTime });
+      this._lastVNonZero = vNonZero;
+      this.port.postMessage({ type: 'v', v: vNonZero ? v : 0, speed: d.speed, sig: d.signal, pos: d.position, lock: d.lock, t: currentTime });
     }
     if (this.calibrating && d.calibration && !d._cal) {
       this.calibrating = false;
