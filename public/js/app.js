@@ -922,10 +922,12 @@ class App {
     if (this._lastFrame && now - this._lastFrame < minFrameMs) return;
     this._lastFrame = now;
     if (document.body.classList.contains('scratch-view-open')) return; // full-screen Scratch View covers all main decks/waveforms
+    const narrow = window.innerWidth <= 900;
     for (let i = 0; i < this.deckCount; i++) {
-      const elD = this.deckEls[i];
-      if (elD.classList.contains('m-hide')) continue;
       this.waves[i].wf.draw(now);
+      const elD = this.deckEls[i];
+      // .m-hide only hides decks via @media (max-width: 900px); on desktop all active decks are visible
+      if (narrow && elD.classList.contains('m-hide')) continue;
       elD.frame(now);
     }
     this.mixer.frame(now);
