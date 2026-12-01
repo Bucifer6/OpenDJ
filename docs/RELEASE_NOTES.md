@@ -24,6 +24,9 @@ Mix on 2 or 4 decks with your own music from local folders, USB sticks, NAS shar
 
 **Check your download:** `SHA256SUMS.txt` lists the checksum of every file (`sha256sum -c SHA256SUMS.txt --ignore-missing`). Security problems: please report them privately, see `SECURITY.md`.
 
+### New in 0.6.8
+- **Updated audio metadata parsing and security dependencies.** Updated `music-metadata` to `12.8.2` (with a rebuilt mobile vendor bundle) for improved ASF/Vorbis/MP4 audio tag parsing, and updated `cross-spawn` to `7.1.2` to address Windows command- and argument-injection advisories (`GHSA-w3gc-668g-rf8f`, `GHSA-ghv9-86vm-4v8m`, `GHSA-m6qr-m48x-3xhh`).
+
 ### New in 0.6.7
 - **Fixed regressions in MCP remote control, DVS needle lift, and Automix transition preview.** Enabling MCP after launch now registers and receives commands on the shared SSE stream; lifting the DVS needle reliably stops deck playback once velocity drops to zero; and the Automix transition preview playhead tracks live position again.
 - **Fixed idle audio suspend edge cases, media-server config cache keys, and LibraryUI row patches.** Idle `AudioContext` suspension now respects active microphone, hot-cue previews, and sampler pads with a 2-minute grace window; `Channel.setActive()` isolates each audio-node connect/disconnect; `Deck` releases `onsetCurve` decode buffers cleanly; remote media-server config changes invalidate cached providers properly; and `LibraryUI` row updates now patch duplicate and cloned session rows reliably.
@@ -64,7 +67,3 @@ Mix on 2 or 4 decks with your own music from local folders, USB sticks, NAS shar
 ### New in 0.5.18
 - **Fixed: the Windows installer could install nothing but the uninstaller.** The ARM64 installer (for Windows on ARM) run on an ordinary Intel or AMD PC installed only the uninstaller to *C:\Program Files (x86)\OpenDJ*, with a desktop shortcut to a program that wasn't there. Each installer now checks the PC first: on the wrong one it says which file to download and installs nothing. If that happened to you: uninstall OpenDJ in *Settings → Apps*, then install `OpenDJ-Setup-<version>-x64.exe` (or `OpenDJ-Setup-<version>.exe`, which works on every PC).
 - **Soft RGB is the default waveform colour scheme.** Installs still on the old default switch to it once; the old look is *3-band RGB (theme)* in *Settings → Appearance*.
-
-### New in 0.5.17
-- **Smoother waveforms and platters during mixes.** Under load, such as the next track loading during Automix, the audio clock runs in bursts, and the scrolling waveforms and spinning platters followed it with jumps of up to 60 ms. They now glide back into step instead, so the motion stays smooth. Track loading and Automix's beat-phase checks also do their work in smaller pieces, and Automix loads the next track a few seconds after a mix instead of straight away.
-- **Waveform colour schemes and shapes.** *Settings → Appearance*: five gentler colour schemes (Soft RGB, Pastel, Amber, Ocean, Sunset) next to the existing ones, and a new *Waveform shape* setting: Bars (as before), Half (bars growing up from the bottom), Smooth (a filled outline) or Outline.
