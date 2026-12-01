@@ -24,6 +24,10 @@ Mix on 2 or 4 decks with your own music from local folders, USB sticks, NAS shar
 
 **Check your download:** `SHA256SUMS.txt` lists the checksum of every file (`sha256sum -c SHA256SUMS.txt --ignore-missing`). Security problems: please report them privately, see `SECURITY.md`.
 
+### New in 0.6.7
+- **Fixed regressions in MCP remote control, DVS needle lift, and Automix transition preview.** Enabling MCP after launch now registers and receives commands on the shared SSE stream; lifting the DVS needle reliably stops deck playback once velocity drops to zero; and the Automix transition preview playhead tracks live position again.
+- **Fixed idle audio suspend edge cases, media-server config cache keys, and LibraryUI row patches.** Idle `AudioContext` suspension now respects active microphone, hot-cue previews, and sampler pads with a 2-minute grace window; `Channel.setActive()` isolates each audio-node connect/disconnect; `Deck` releases `onsetCurve` decode buffers cleanly; remote media-server config changes invalidate cached providers properly; and `LibraryUI` row updates now patch duplicate and cloned session rows reliably.
+
 ### New in 0.6.6
 
 - Fixed frozen waveforms, BPM displays and clocks on visible decks in desktop and compact landscape layouts.
@@ -64,9 +68,3 @@ Mix on 2 or 4 decks with your own music from local folders, USB sticks, NAS shar
 ### New in 0.5.17
 - **Smoother waveforms and platters during mixes.** Under load, such as the next track loading during Automix, the audio clock runs in bursts, and the scrolling waveforms and spinning platters followed it with jumps of up to 60 ms. They now glide back into step instead, so the motion stays smooth. Track loading and Automix's beat-phase checks also do their work in smaller pieces, and Automix loads the next track a few seconds after a mix instead of straight away.
 - **Waveform colour schemes and shapes.** *Settings → Appearance*: five gentler colour schemes (Soft RGB, Pastel, Amber, Ocean, Sunset) next to the existing ones, and a new *Waveform shape* setting: Bars (as before), Half (bars growing up from the bottom), Smooth (a filled outline) or Outline.
-
-### New in 0.5.16
-- **Tempo RESET glides.** On a playing deck, RESET (on screen or from a controller) now takes the tempo smoothly back to 0 % over 16 beats instead of jumping, so a track on air changes tempo without a bump; pressing it again during the glide jumps to 0 %. *Settings → Decks → Tempo RESET on a playing deck* sets 4, 8, 16 or 32 beats, or jumps at once as before. A stopped deck resets at once.
-- **MIX NOW without Automix.** On deck 1 or 2, MIX NOW now also works with Automix off: it mixes the playing track into the one loaded on the other deck right away, then leaves the new track playing on its own. Its tooltip says what is missing when it can't (nothing playing, nothing loaded, the other deck already playing).
-- **Smoother playback during mixes.** AI stems that OpenDJ prepares in the background in this window now pause while an Automix transition runs or a deck loads (and for 4 seconds after), then carry on; stems you ask for are never paused. Page stalls and, where the browser reports them, audio dropouts are written to the app log with what was going on, so a stutter can be traced (*Settings → About → Logs*).
-- **Bass preview removed** (added in 0.5.14): it did not sound right in use.
