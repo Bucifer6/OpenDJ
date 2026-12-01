@@ -120,11 +120,11 @@ try {
     const app = window.opendj, E = app.engine, a = app.analyser;
     E.decks[1].play();
     const ends = [], decodesWhileLoading = [];
-    const orig = E.ctx.decodeAudioData.bind(E.ctx);
-    E.ctx.decodeAudioData = (ab) => {
+    const orig = BaseAudioContext.prototype.decodeAudioData;
+    BaseAudioContext.prototype.decodeAudioData = function (ab) {
       const mine = /background-analysis/.test(new Error().stack || ''); // the analyser's decode, not the deck's
       if (mine && E.decks.some((d) => d.loading)) decodesWhileLoading.push(performance.now());
-      return orig(ab).then((b) => { if (mine) ends.push(performance.now()); return b; });
+      return orig.call(this, ab).then((b) => { if (mine) ends.push(performance.now()); return b; });
     };
     const longs = []; const po = new PerformanceObserver((l) => { for (const e of l.getEntries()) longs.push([e.startTime, e.startTime + e.duration]); }); po.observe({ type: 'longtask' });
     const audio = [...app.library.tracks.values()].filter((t) => /^Track \d+$/.test(t.title));
@@ -137,7 +137,7 @@ try {
     let pausedSeen = false; const watch = setInterval(() => { if (a.paused && E.decks[0].loading) pausedSeen = true; }, 20);
     await loading; const le = performance.now() + 50;
     for (let i = 0; i < 600 && a.running; i++) await new Promise((r) => setTimeout(r, 100));
-    clearInterval(watch); po.disconnect(); E.ctx.decodeAudioData = orig; E.decks[1].pause();
+    clearInterval(watch); po.disconnect(); BaseAudioContext.prototype.decodeAudioData = orig; E.decks[1].pause();
     // long tasks during the deck load itself are the deck's, not the analyser's
     const other = longs.filter(([s0, e0]) => !(e0 > ls && s0 < le) && !ends.some((d) => Math.abs(e0 - d) < 8));
     return { longs: longs.length, other: other.map(([s0, e0]) => Math.round(e0 - s0)), decodes: ends.length, decodesWhileLoading: decodesWhileLoading.length, pausedSeen };

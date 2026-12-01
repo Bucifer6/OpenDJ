@@ -120,11 +120,16 @@ export function buildPreviewBox(app) {
     const key = `${p.style}|${p.begin}|${p.len}|${JSON.stringify(p.nudge)}|${p.check?.issues?.join()}|${p.tricks.length}|${p.upcoming.map((t) => t.id).join()}`;
     if (key === lastKey) {
       // Plan unchanged: advance only the playhead <line> and countdown instead of rebuilding ~75 SVG DOM nodes
-      const head = tl.querySelector('.am-tl-head');
-      if (head && p.winEnd > p.winStart) {
-        const W = 320;
-        const hx = Math.round(Math.max(0, Math.min(W, ((p.pos - p.winStart) / (p.winEnd - p.winStart)) * W)) * 10) / 10;
-        if (hx !== lastHeadX) { lastHeadX = hx; head.setAttribute('x1', String(hx)); head.setAttribute('x2', String(hx)); }
+      const svgEl = tl.querySelector('svg');
+      if (svgEl) {
+        const bar = p.beatLen * 4, from = p.begin - 4 * bar, to = p.end + 4 * bar;
+        const inWin = p.position >= from && p.position <= to;
+        let head = svgEl.querySelector('.am-tl-head');
+        if (inWin) {
+          const hx = Math.round((((p.position - from) / Math.max(1e-6, to - from)) * W) * 10) / 10;
+          if (!head) { head = svg('line', { x1: hx, x2: hx, y1: 0, y2: H, class: 'am-tl-head' }); svgEl.append(head); lastHeadX = hx; }
+          else if (hx !== lastHeadX) { lastHeadX = hx; head.setAttribute('x1', String(hx)); head.setAttribute('x2', String(hx)); }
+        } else if (head) { head.remove(); lastHeadX = null; }
       }
       const c = p.check;
       const vTxt = `${STYLE_LABEL[p.style] || p.style}${p.doubleDrop ? ' (double drop)' : ''} in ${fmtTime(p.beginsIn).slice(0, 5)} · `

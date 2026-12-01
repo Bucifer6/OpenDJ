@@ -241,12 +241,11 @@ export class Deck extends Emitter {
       if (stale()) { buf = null; return false; }
       this.frames = left.length;
       this.node.port.postMessage({ type: 'load', left, right, sampleRate, scale }, right ? [left.buffer, right.buffer] : [left.buffer]);
-      // kick onset curve for automix's audible phase check (audio/beat-phase.js): compute on a compact mono mix
-      // or release buf right after so the 115 MB+ stereo Float32 AudioBuffer is never pinned across GC cycles
+      // kick onset curve for automix's audible phase check (audio/beat-phase.js): release AudioBuffer reference
+      // immediately so GC reclaims the stereo Float32AudioBuffer once onsetCurve finishes
       this.onsets = null;
-      const onsetBuf = buf;
       buf = null;
-      onsetCurve(ch0, ch1, sampleRate, { shouldAbort: stale }).then((c) => { if (c && !stale()) this.onsets = c; }, () => {}).finally(() => { void onsetBuf; });
+      onsetCurve(ch0, ch1, sampleRate, { shouldAbort: stale }).then((c) => { if (c && !stale()) this.onsets = c; }, () => {});
       this.resetStemControls(); this.postStemGains();
       this.rateMul = 1; this.post('rate', { value: this.rate }); this.post('keylock', { value: this.keyLock });
       this.keyShift = 0; this.post('pitch', { value: 1 });

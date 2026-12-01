@@ -10,7 +10,7 @@ import { addFile } from './scanner.js';
 const clients = new Map();
 const TOKEN_ONLY = new Set(['plex', 'jellyfin', 'emby']);
 const USER_DATA = (t) => t.analyzed || t.cues?.length || t.loops?.length || t.hotLoops?.length || t.rating || t.playCount || t.comment || t.tags?.length || t.color;
-const cfgSig = (cfg) => `${cfg.type || ''}|${cfg.url || ''}|${cfg.user || ''}|${cfg.password || ''}|${cfg.token || ''}|${cfg.accountToken || ''}|${cfg.libraryId || ''}|${cfg.userId || ''}`;
+const cfgSig = (cfg) => `${cfg.type || ''}|${cfg.url || ''}|${cfg.username || ''}|${cfg.password || ''}|${cfg.token || ''}|${cfg.accountToken || ''}|${cfg.userId || ''}|${cfg.pathPrefix || ''}|${cfg.legacyAuth ? 1 : 0}|${cfg.plexUser?.id || ''}|${Array.isArray(cfg.libraryIds) ? cfg.libraryIds.join(',') : ''}`;
 
 export function dropClient(sourceId) { clients.delete(sourceId); }
 
