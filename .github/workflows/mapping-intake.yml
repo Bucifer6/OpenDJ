@@ -49,7 +49,7 @@ jobs:
           ref: ${{ github.event.repository.default_branch }}
       - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
         with:
-          node-version: 22
+          node-version: 24
 
       - name: Read the issue
         run: node scripts/mapping-intake.mjs "$GITHUB_EVENT_PATH" "$RUNNER_TEMP/intake.json"
