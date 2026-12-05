@@ -1,6 +1,6 @@
 # OpenDJ for iOS and Android
 
-The mobile app is the same OpenDJ UI as the desktop and web app, packaged with [Capacitor 8](https://capacitorjs.com/),
+The mobile app is the same OpenDJ UI as the desktop and web app, packaged with [Capacitor 9](https://capacitorjs.com/),
 running **completely on the phone or tablet**: library, import, analysis, mixing, playlists, recordings and media-server
 downloads need no computer and no OpenDJ server.
 
@@ -132,7 +132,7 @@ Hidden in local mode (`public/js/platform.js`), explained in **Settings → Mobi
 
 ## Building locally
 
-Prerequisites: Node 22, `npm install`.
+Prerequisites: Node 24 or newer, `npm install`.
 
 ```bash
 npm run mobile:sync        # copy public/ to mobile/www and run `npx cap sync` (after every UI change)
@@ -142,9 +142,9 @@ npm run test:mobile        # the on-device backend in Chromium with phone/tablet
 npm run mobile:vendor      # rebuild public/vendor/opendj-vendor.js after updating music-metadata / fast-xml-parser / @capacitor/core
 ```
 
-- **Android Studio** (Ladybug or newer, JDK 21, Android SDK 36): open `mobile/android`, run on a device or emulator.
+- **Android Studio** (2026.1.1 or newer, JDK 21, Android SDK 37, Android 8.0+ devices): open `mobile/android`, run on a device or emulator.
   Command line: `cd mobile/android && ./gradlew assembleDebug` (APK in `app/build/outputs/apk/`).
-- **Xcode 16+** (iOS 16+ target): open `mobile/ios/App/App.xcodeproj` (Swift Package Manager resolves the plugins
+- **Xcode 27+** (iOS 16+ target): open `mobile/ios/App/App.xcodeproj` (Swift Package Manager resolves the plugins
   from `node_modules`), choose your team under *Signing & Capabilities*, run. Command line simulator build:
   `xcodebuild -project mobile/ios/App/App.xcodeproj -scheme App -sdk iphonesimulator -destination 'generic/platform=iOS Simulator' CODE_SIGNING_ALLOWED=NO build`.
 - Try the mobile mode without a phone: `npm run web`, then open `http://localhost:7380/?local=1` (the server only
@@ -199,7 +199,7 @@ emulation, including OPFS/IndexedDB persistence, recording, exports and 4x CPU t
 sync`, and the YAML / plist syntax. The sandbox used to build phase 1 could not download the Android SDK or run
 Xcode, so these are correct by construction but only CI / a device can prove them:
 
-- the Gradle build (AGP 8.13 / Gradle 8.14.3 from Capacitor 8's template) and the Java of `PlaybackService` /
+- the Gradle build (Capacitor 9 Android toolchain) and the Java of `PlaybackService` /
   `OpenDJAudioPlugin`; the Xcode build (Swift Package Manager, `AppDelegate` audio session);
 - background playback with the screen locked on real devices (iOS WKWebView with Web Audio; Android foreground
   service), lock-screen metadata, keep-awake;

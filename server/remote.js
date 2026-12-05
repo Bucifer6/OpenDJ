@@ -1,7 +1,7 @@
 // Remote media-server integration: connect, sync catalogue, download tracks for offline use.
 import fs from 'node:fs';
 import path from 'node:path';
-import { Readable } from 'node:stream';
+import { Readable, Transform } from 'node:stream';
 import { pipeline } from 'node:stream/promises';
 import { createClient } from './sources/index.js';
 import { Library } from './library.js';
@@ -288,14 +288,20 @@ export class DownloadManager {
     if (!isInside(dir, tmp)) throw new Error('Refusing to download outside the download folder');
     let last = 0;
     const body = Readable.fromWeb(res.body);
-    body.on('data', (chunk) => {
-      job.received += chunk.length;
-      if (job.received > limit) { job.ctrl.abort(); body.destroy(tooBig()); } // a server that lies about (or omits) the length
-      if (Date.now() - last > 250) { last = Date.now(); this.emit('downloads', this.list()); }
+    const meter = new Transform({
+      transform: (chunk, encoding, callback) => {
+        job.received += chunk.length;
+        if (job.received > limit) return callback(tooBig());
+        if (Date.now() - last > 250) {
+          last = Date.now();
+          this.emit('downloads', this.list());
+        }
+        callback(null, chunk);
+      },
     });
     let file;
     try {
-      await pipeline(body, fs.createWriteStream(tmp));
+      await pipeline(body, meter, fs.createWriteStream(tmp));
       file = await uniqueName(dir, stem, ext);
       if (!isInside(root, file)) throw new Error('Refusing to download outside the download folder');
       await fs.promises.link(tmp, file).catch(async (e) => { // link fails if the name was taken meanwhile: never overwrite

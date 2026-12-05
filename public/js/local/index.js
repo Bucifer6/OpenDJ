@@ -18,8 +18,17 @@ export async function startLocal({ native = false } = {}) {
     const { Capacitor, registerPlugin, CapacitorHttp } = vendor;
     for (const n of ['Filesystem', 'Share', 'FilePicker', 'FileTransfer', 'KeepAwake', 'App', 'OpenDJAudio']) plugins[n] = registerPlugin(n);
     fs = await createFileStore({ native: { Filesystem: plugins.Filesystem, convertFileSrc: (u) => Capacitor.convertFileSrc(u) } });
-    http = capacitorFetch(CapacitorHttp);
+    const nativeFetch = capacitorFetch(CapacitorHttp);
+    const network = Capacitor.getPlatform() === 'android' ? registerPlugin('OpenDJNetwork') : null;
+    let permissionRequest;
+    // Ask only when the user accesses a media server. Share concurrent requests during sync.
+    const requestLocalAccess = () => permissionRequest ??= network?.requestLocalAccess();
+    http = async (url, options) => {
+      await requestLocalAccess();
+      return nativeFetch(url, options);
+    };
     download = async ({ url, headers, dest, onProgress }) => {
+      await requestLocalAccess();
       const sub = onProgress ? await plugins.FileTransfer.addListener('progress', (p) => { if (p.url === url) onProgress(p.bytes, p.contentLength); }).catch(() => null) : null;
       try { await plugins.FileTransfer.downloadFile({ url, path: fs.fileUri(dest), headers, progress: !!onProgress }); } finally { sub?.remove?.(); }
     };
