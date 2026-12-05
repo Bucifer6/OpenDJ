@@ -1,0 +1,46 @@
+name: Generate Capacitor 9 migration
+on:
+  push:
+    branches: [maintenance/generate-capacitor9]
+permissions:
+  contents: write
+jobs:
+  migrate:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1
+        with:
+          node-version: 24
+      - uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880
+        with:
+          distribution: temurin
+          java-version: '21'
+      - name: Check plugin releases
+        run: |
+          for p in @capacitor-community/keep-awake @capawesome/capacitor-file-picker @capacitor/file-transfer; do
+            echo "$p"; npm view "$p" dist-tags peerDependencies --json
+          done
+      - name: Upgrade package set
+        run: |
+          npm install --save-dev --ignore-scripts @capacitor/cli@9 @capacitor/core@9 @capacitor/android@9 @capacitor/ios@9 @capacitor/app@9 @capacitor/filesystem@9 @capacitor/haptics@9 @capacitor/share@9 @capacitor/file-transfer@3 @capacitor-community/keep-awake@latest @capawesome/capacitor-file-picker@latest
+      - name: Migrate native projects and regenerate bundle
+        run: |
+          npm run mobile:vendor
+          node scripts/mobile-sync.mjs --no-cap
+          npx cap migrate --noprompt --packagemanager npm
+          npm run mobile:sync
+          npm ls --depth=0
+          git status --short
+      - name: Save candidate on temporary branch
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add -- package.json package-lock.json public/vendor/opendj-vendor.js mobile/android mobile/ios
+          git commit -m "Generate Capacitor 9 native projects and dependency lock"
+          gh auth setup-git
+          git push origin HEAD:refs/heads/maintenance/generate-capacitor9
