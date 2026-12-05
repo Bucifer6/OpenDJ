@@ -24,6 +24,9 @@ Mix on 2 or 4 decks with your own music from local folders, USB sticks, NAS shar
 
 **Check your download:** `SHA256SUMS.txt` lists the checksum of every file (`sha256sum -c SHA256SUMS.txt --ignore-missing`). Security problems: please report them privately, see `SECURITY.md`.
 
+### New in 0.6.9
+- Updated the desktop runtime to Electron 45.5.0 and the GitHub release publishing action to 3.0.5.
+
 ### New in 0.6.8
 - **Updated audio metadata parsing and security dependencies.** Updated `music-metadata` to `12.8.2` (with a rebuilt mobile vendor bundle) for improved ASF/Vorbis/MP4 audio tag parsing, and updated `cross-spawn` to `7.1.2` to address Windows command- and argument-injection advisories (`GHSA-w3gc-668g-rf8f`, `GHSA-ghv9-86vm-4v8m`, `GHSA-m6qr-m48x-3xhh`).
 
@@ -63,7 +66,3 @@ Mix on 2 or 4 decks with your own music from local folders, USB sticks, NAS shar
 - **Content-aware Automix v2.** Automix now schedules volume and isolator EQ curves directly on the Web Audio clock, runs synchronized two-deck tempo morphs, adapts EQ carving per bar from 4-band and chroma analysis (sub-vs-punch kick preview, dense-mid carving, local chroma clash avoidance, and fast DSP vocal detection even without AI stems), supports per-lane manual takeover when you touch a fader or EQ knob, adds Rekordbox-style Mix Point Link handoffs, uses Deck 3 for teases in 4-deck mode, and checks offline sandbox renders with real-PCM BS.1770 loudness, dead-air, and clipping inspection.
 - **Elastic beatgrids, groove fingerprints, and waveform performance HUD.** Analysis now supports drifting live-drummed tracks with elastic `tempoMap` grids and manual warp anchors, 24-dim audio embeddings for smarter track selection, a top-edge vocal activity strip on the waveform, and a live bars-to-next-phrase countdown badge.
 - **Built-in SQLite library, pro controller presets, tag write-back, and Gig Safe Mode.** The library now persists to Node's built-in SQLite (`node:sqlite`, WAL mode + FTS5 full-text search) with O(1) incremental writes and automatic corrupt-DB quarantine and backup recovery; adds opt-in non-destructive ID3v2.3/2.4 + Serato `GEOB` hot-cue tag write-back, FFmpeg chunked PCM slicing for ultra-long files, Gig Safe Mode with OS sleep prevention (`powerSaveBlocker`) and crash-recovery snapshots, audio health telemetry, COOP/COEP cross-origin isolation for multi-threaded WASM stems, and 6 new bundled pro controller presets (Pioneer/AlphaTheta DDJ-FLX10, DDJ-1000/800/FLX6, DDJ-SB3/REV1, Numark Mixtrack/Party Mix, Hercules Inpulse 500/300/200, and Denon MC4000 / Reloop Buddy & Ready).
-
-### New in 0.5.18
-- **Fixed: the Windows installer could install nothing but the uninstaller.** The ARM64 installer (for Windows on ARM) run on an ordinary Intel or AMD PC installed only the uninstaller to *C:\Program Files (x86)\OpenDJ*, with a desktop shortcut to a program that wasn't there. Each installer now checks the PC first: on the wrong one it says which file to download and installs nothing. If that happened to you: uninstall OpenDJ in *Settings → Apps*, then install `OpenDJ-Setup-<version>-x64.exe` (or `OpenDJ-Setup-<version>.exe`, which works on every PC).
-- **Soft RGB is the default waveform colour scheme.** Installs still on the old default switch to it once; the old look is *3-band RGB (theme)* in *Settings → Appearance*.
