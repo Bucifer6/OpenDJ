@@ -24,6 +24,9 @@ Mix on 2 or 4 decks with your own music from local folders, USB sticks, NAS shar
 
 **Check your download:** `SHA256SUMS.txt` lists the checksum of every file (`sha256sum -c SHA256SUMS.txt --ignore-missing`). Security problems: please report them privately, see `SECURITY.md`.
 
+### New in 0.6.9
+- Updated the desktop runtime to Electron 45.5.0 and the GitHub release publishing action to 3.0.5.
+
 ### New in 0.6.8
 - **Updated audio metadata parsing and security dependencies.** Updated `music-metadata` to `12.8.2` (with a rebuilt mobile vendor bundle) for improved ASF/Vorbis/MP4 audio tag parsing, and updated `cross-spawn` to `7.1.2` to address Windows command- and argument-injection advisories (`GHSA-w3gc-668g-rf8f`, `GHSA-ghv9-86vm-4v8m`, `GHSA-m6qr-m48x-3xhh`).
 
