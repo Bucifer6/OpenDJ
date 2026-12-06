@@ -255,6 +255,16 @@
     },
     "@electron/universal": {
       "minimatch": "^11.0.1"
+    },
+    "tar@^7.0.0": "8.1.3",
+    "node-gyp": {
+      "tar@^7.0.0": "file:../../tools/build-deps/node-gyp-tar"
+    },
+    "@electron/asar": {
+      "glob@^7.0.0": "file:../../../tools/build-deps/legacy-glob"
+    },
+    "rimraf@2.6.3": {
+      "glob@^7.0.0": "file:../../../../tools/build-deps/legacy-glob"
     }
   }
 }
