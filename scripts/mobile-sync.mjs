@@ -37,5 +37,9 @@ console.log(`mobile/www: ${files} files, ${(bytes / 1048576).toFixed(1)} MB`);
 
 if (!process.argv.includes('--no-cap')) {
   const platform = process.argv.slice(2).find((a) => a === 'android' || a === 'ios');
-  execFileSync(process.platform === 'win32' ? 'npx.cmd' : 'npx', ['cap', 'sync', ...(platform ? [platform] : [])], { cwd: root, stdio: 'inherit' });
+  // Run the Capacitor CLI with this Node directly rather than through npx: on Windows npx is npx.cmd, and Node
+  // (since the CVE-2024-27980 fix) refuses to spawn .cmd/.bat files without a shell, failing with EINVAL.
+  const capCli = path.join(root, 'node_modules', '@capacitor', 'cli', 'bin', 'capacitor');
+  if (!fs.existsSync(capCli)) throw new Error('@capacitor/cli is not installed: run npm install first');
+  execFileSync(process.execPath, [capCli, 'sync', ...(platform ? [platform] : [])], { cwd: root, stdio: 'inherit' });
 }
