@@ -1,13 +1,13 @@
 {
   "name": "opendj",
   "productName": "OpenDJ",
-  "version": "0.6.9",
+  "version": "0.7.0",
   "description": "Free, open-source DJ software: decks, mixer, effects, auto-mix, MIDI controllers, and a library that pulls from local/USB/NAS folders, Plex, Jellyfin, Emby and Subsonic.",
   "license": "MIT",
   "type": "module",
   "main": "electron/main.js",
   "engines": {
-    "node": ">=22"
+    "node": ">=24"
   },
   "scripts": {
     "start": "electron .",
@@ -32,15 +32,15 @@
   },
   "devDependencies": {
     "@capacitor-community/keep-awake": "^8.0.1",
-    "@capacitor/android": "^8.6.2",
-    "@capacitor/app": "^8.1.2",
-    "@capacitor/cli": "^8.6.2",
-    "@capacitor/core": "^8.6.2",
-    "@capacitor/file-transfer": "^2.0.6",
-    "@capacitor/filesystem": "^8.1.5",
-    "@capacitor/haptics": "^8.0.2",
-    "@capacitor/ios": "^8.6.2",
-    "@capacitor/share": "^8.0.3",
+    "@capacitor/android": "^9.0.0",
+    "@capacitor/app": "^9.0.0",
+    "@capacitor/cli": "^9.0.0",
+    "@capacitor/core": "^9.0.0",
+    "@capacitor/file-transfer": "^3.0.0",
+    "@capacitor/filesystem": "^9.0.0",
+    "@capacitor/haptics": "^9.0.0",
+    "@capacitor/ios": "^9.0.0",
+    "@capacitor/share": "^9.0.0",
     "@capawesome/capacitor-file-picker": "^8.1.1",
     "electron": "^45.5.0",
     "electron-builder": "^26.18.0",

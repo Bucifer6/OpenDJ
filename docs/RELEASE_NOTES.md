@@ -24,6 +24,10 @@ Mix on 2 or 4 decks with your own music from local folders, USB sticks, NAS shar
 
 **Check your download:** `SHA256SUMS.txt` lists the checksum of every file (`sha256sum -c SHA256SUMS.txt --ignore-missing`). Security problems: please report them privately, see `SECURITY.md`.
 
+### New in 0.7.0
+- The native apps now use Capacitor 9. Android requires Android 8.0 (API 26) or newer. iOS continues to support iOS 16 and newer.
+- Updated the audio metadata reader to music-metadata 13.0.3 across desktop and mobile.
+
 ### New in 0.6.9
 - Updated the desktop runtime to Electron 45.5.0 and the GitHub release publishing action to 3.0.5.
 
@@ -60,9 +64,3 @@ Mix on 2 or 4 decks with your own music from local folders, USB sticks, NAS shar
 ### New in 0.6.1
 - **Much lower CPU usage (up to 64–73 % lower idle audio CPU).** The stereo phase vocoder now packs L and R into a single 2-for-1 FFT (~3× faster key lock and key sync), `DeckProcessor` and `LimiterProcessor` bypass sample loops and IPC traffic when stopped/silent with zero per-sample audio-thread allocations, DSP Quick Stems and default Beat FX delay lines build lazily on first use, and unloaded Decks 3 & 4 disconnect from the audio graph in 2-deck mode.
 - **Much lower RAM footprint and smoother UI.** Analysis and library-view Web Workers now spawn lazily and auto-terminate when idle (~75–100 MB RAM reclaimed), raw audio file buffers release immediately after decode, waveform tile caches use ~60 % less GPU/canvas memory and clear on eject, background analysis runs ~2.1× faster with 0 main-thread long tasks during playback, and idle UI/VU/lyrics/MIDI/suggestion loops throttle or pause when inactive or hidden.
-
-### New in 0.6.0
-- **Phase-vocoder key lock and audio-thread loop rolls.** Key Lock and Key Sync now run on a stereo phase vocoder with identity peak-locking (preserving stereo width), spectral-flux transient phase reset for crisp kicks and snares, formant preservation for vocals, and click-free mode crossfades. Automix loop-roll exits now execute sample-accurately on the audio thread.
-- **Content-aware Automix v2.** Automix now schedules volume and isolator EQ curves directly on the Web Audio clock, runs synchronized two-deck tempo morphs, adapts EQ carving per bar from 4-band and chroma analysis (sub-vs-punch kick preview, dense-mid carving, local chroma clash avoidance, and fast DSP vocal detection even without AI stems), supports per-lane manual takeover when you touch a fader or EQ knob, adds Rekordbox-style Mix Point Link handoffs, uses Deck 3 for teases in 4-deck mode, and checks offline sandbox renders with real-PCM BS.1770 loudness, dead-air, and clipping inspection.
-- **Elastic beatgrids, groove fingerprints, and waveform performance HUD.** Analysis now supports drifting live-drummed tracks with elastic `tempoMap` grids and manual warp anchors, 24-dim audio embeddings for smarter track selection, a top-edge vocal activity strip on the waveform, and a live bars-to-next-phrase countdown badge.
-- **Built-in SQLite library, pro controller presets, tag write-back, and Gig Safe Mode.** The library now persists to Node's built-in SQLite (`node:sqlite`, WAL mode + FTS5 full-text search) with O(1) incremental writes and automatic corrupt-DB quarantine and backup recovery; adds opt-in non-destructive ID3v2.3/2.4 + Serato `GEOB` hot-cue tag write-back, FFmpeg chunked PCM slicing for ultra-long files, Gig Safe Mode with OS sleep prevention (`powerSaveBlocker`) and crash-recovery snapshots, audio health telemetry, COOP/COEP cross-origin isolation for multi-threaded WASM stems, and 6 new bundled pro controller presets (Pioneer/AlphaTheta DDJ-FLX10, DDJ-1000/800/FLX6, DDJ-SB3/REV1, Numark Mixtrack/Party Mix, Hercules Inpulse 500/300/200, and Denon MC4000 / Reloop Buddy & Ready).

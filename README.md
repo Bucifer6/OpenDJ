@@ -215,7 +215,7 @@ The desktop app keeps its library in `OpenDJ/library` inside the OS app-data fol
 
 ### Browser mode (from source)
 
-Requires **Node.js 22+** (music-metadata 12 needs it).
+Requires **Node.js 24+**.
 
 ```bash
 npm install
@@ -374,7 +374,7 @@ The full feature-by-feature table is in **[docs/GAP_ANALYSIS.md](docs/GAP_ANALYS
 
 ## Building from source & tests
 
-Requires **Node.js 22+** (music-metadata 12 needs it).
+Requires **Node.js 24+**.
 
 ```bash
 npm install
