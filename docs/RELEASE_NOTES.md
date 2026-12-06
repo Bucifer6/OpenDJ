@@ -24,6 +24,10 @@ Mix on 2 or 4 decks with your own music from local folders, USB sticks, NAS shar
 
 **Check your download:** `SHA256SUMS.txt` lists the checksum of every file (`sha256sum -c SHA256SUMS.txt --ignore-missing`). Security problems: please report them privately, see `SECURITY.md`.
 
+### New in 0.7.1
+- Fixed building the mobile apps on Windows: `npm run mobile:sync` and `npm run mobile:android` no longer fail with `spawnSync npx.cmd EINVAL` on current Node versions.
+- Updated vulnerable archive and glob dependencies in the build tooling.
+
 ### New in 0.7.0
 - The native apps now use Capacitor 9. Android requires Android 8.0 (API 26) or newer. iOS continues to support iOS 16 and newer.
 - Updated the audio metadata reader to music-metadata 13.0.3 across desktop and mobile.
@@ -60,7 +64,3 @@ Mix on 2 or 4 decks with your own music from local folders, USB sticks, NAS shar
 - **Fixed audio-thread and long-session CPU spikes.** Replaced `MeterProcessor`'s unbounded loudness history with an O(1) LUFS histogram, added an exact Hölder-bound bypass for the 4× true-peak FIR filter and silent idle bypass, cached per-block effect worklet coefficients (`Reverb`, `Pitch`, `Comp`, `Ducker`, `ModDelay`, `Crush`, `Warmth`, `LFO`), and halved deck worklet IPC while stopping idle position traffic.
 - **2× faster track analysis and zero idle polling.** Sparse onset folding (`detectBpm` 4.9× faster, `detectElasticGrid` 1.8× faster), 2-for-1 real-FFT packing across vocal/bar/key analysis, and a 3× faster main-thread `onsetCurve` cut full track analysis time in half; Ableton Link timers, server SSE ticks, `Engine` rAF loops, drive scans (now non-blocking on Windows), and drawer/deck DOM updates now stay idle when unused.
 - **Reliability and layout polish.** Fixed a `NotSupportedError` race when Automix volume curves overlapped `setTargetAtTime`, fixed an undefined `modelMsg` reference in deck stem controls, and added CSS containment / memoization on the Loudness drawer and deck headers (4× fewer layouts with the Loudness drawer open).
-
-### New in 0.6.1
-- **Much lower CPU usage (up to 64–73 % lower idle audio CPU).** The stereo phase vocoder now packs L and R into a single 2-for-1 FFT (~3× faster key lock and key sync), `DeckProcessor` and `LimiterProcessor` bypass sample loops and IPC traffic when stopped/silent with zero per-sample audio-thread allocations, DSP Quick Stems and default Beat FX delay lines build lazily on first use, and unloaded Decks 3 & 4 disconnect from the audio graph in 2-deck mode.
-- **Much lower RAM footprint and smoother UI.** Analysis and library-view Web Workers now spawn lazily and auto-terminate when idle (~75–100 MB RAM reclaimed), raw audio file buffers release immediately after decode, waveform tile caches use ~60 % less GPU/canvas memory and clear on eject, background analysis runs ~2.1× faster with 0 main-thread long tasks during playback, and idle UI/VU/lyrics/MIDI/suggestion loops throttle or pause when inactive or hidden.
