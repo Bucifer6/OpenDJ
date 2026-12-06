@@ -14,7 +14,8 @@ RUN apt-get update \
  && rm -rf /var/lib/apt/lists/*
 
 WORKDIR /app
-COPY package.json package-lock.json ./
+COPY package.json package-lock.json .npmrc ./
+COPY tools/build-deps ./tools/build-deps
 # No Electron (devDependency) and no bundled ffmpeg-static (optional): the system FFmpeg above is used.
 # AI stems on the server (onnxruntime-node, CPU; Linux build only): every browser and phone just asks for stems.
 RUN npm ci --omit=dev --omit=optional --ignore-scripts \
