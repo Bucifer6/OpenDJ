@@ -9,7 +9,7 @@
 // (autoTransitionLength).
 import { Emitter } from './util.js';
 import { api } from './api.js';
-import { toCamelot, camelotCompatible, analyzeStructure } from './audio/analysis-core.js';
+import { toCamelot, camelotCompatible, analyzeStructure, knownDownbeat } from './audio/analysis-core.js';
 import { smartMix, liveNext, shuffle, camelotRelation, genreSimilarity, explain, skipFeedback, playFeedback, emptyFeedback, arcPhase, familiarityInfo, isFamiliar } from './smartmix.js';
 import { planTricks, rollSize, planTease } from './automix-tricks.js';
 import { decodeVocalMap } from './shared/vocal-map.js';
@@ -1086,7 +1086,7 @@ export class AutoMix extends Emitter {
     let c = structureCache.get(deck.track);
     if (!c || c.key !== key) {
       try {
-        c = { key, s: analyzeStructure(deck.waveform, deck.bpm, deck.gridOffset, { startTime: t.startTime || 0, endTime: t.endTime || deck.duration, duration: deck.duration }) };
+        c = { key, s: analyzeStructure(deck.waveform, deck.bpm, deck.gridOffset, { startTime: t.startTime || 0, endTime: t.endTime || deck.duration, duration: deck.duration, downbeatAt: knownDownbeat({ ...t, gridOffset: deck.gridOffset }) }) };
       } catch { c = { key, s: {} }; }
       structureCache.set(deck.track, c);
     }

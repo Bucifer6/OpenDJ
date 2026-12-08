@@ -75,6 +75,12 @@ Start with [Quick start](#quick-start), or go straight to the [Auto DJ setup](#a
 - The model (~98 MB) is downloaded only after you agree; see [the licence note](#licence). On a graphics card a track takes seconds to a minute; on the CPU only, about as long as the track or longer, so prepare tracks before the gig.
 - Without prepared stems, the VOC / INST knobs use fast DSP vocal isolation (quick stems).
 
+### AI beat detection (optional)
+
+- *Settings → Library → AI beat detection* downloads [Beat This!](https://github.com/CPJKU/beat_this) (CPJKU, JKU Linz; MIT licence; about 83 MB, pinned by SHA-256) and uses it to check every track's beat grid: half or double tempo, a grid on the off-beat, and where "1" is (the bar phase behind phrases, mix points and auto cues).
+- It runs on the computer running OpenDJ, with ONNX Runtime for Node in a low-priority background process, one track at a time (a few seconds per track on the CPU). The browser keeps doing the rest of the analysis; deck loads never wait for the model.
+- Tracks analysed before are checked too. Where the model agrees, nothing changes; where it doesn't, the track is analysed again with its beats. Locked grids are never touched. Not available in the mobile app.
+
 ### Library & media servers
 
 <img src="docs/images/library.jpg" alt="Library browser with smart playlists, play history, playlist folders, colours, tags and ratings" width="100%">

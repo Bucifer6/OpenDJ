@@ -4,6 +4,7 @@
 
 import { LOUDNESS_TARGET, loudnessProfile, integratedLoudness, sectionLoudness, loudestWindow } from './loudness.js';
 import { detectVocalActivity, computeBarFeatures, computeGrooveAndEmbedding, detectElasticGrid, fftInPlace, fftTable } from './features.js';
+import { gridFromBeats } from './beat-this.js';
 
 export const WAVE_RATE = 150; // waveform points per second
 
@@ -449,7 +450,9 @@ export function detectPhrases(mono, sr, bpm, gridOffset = 0, waveform = null, op
   const fallback = firstBeat % 4; // prior: music starts on a downbeat
   score[fallback] *= 1.1;
   let phase = fallback;
-  for (let p = 0; p < 4; p++) if (score[p] > score[phase] + 1e-9) phase = p;
+  // a known downbeat (the AI beat model's bar phase, see modelGrid) decides; otherwise the energy vote does
+  if (Number.isFinite(opts.downbeatAt)) phase = ((Math.round((opts.downbeatAt - t0) / beat) % 4) + 4) % 4;
+  else for (let p = 0; p < 4; p++) if (score[p] > score[phase] + 1e-9) phase = p;
   let db = phase; while (db < firstBeat) db += 4;
   const downbeat = t0 + db * beat;
 
@@ -809,7 +812,8 @@ export function analysisPatch(track, r, { duration, autoCues = true } = {}) {
     energy: r.energy, duration: duration ?? r.duration, analyzed: true, unreadable: false,
     bpmConfidence: locked ? 1 : r.bpmConfidence,
   };
-  for (const k of ['phrases', 'mixIn', 'mixOut', 'downbeat', 'lufs', 'mainLufs', 'phraseAnchor', 'phraseConfidence', 'barFeatures', 'vocalMapAuto', 'groove', 'embedding', 'tempoMap']) if (r[k] !== undefined) patch[k] = r[k];
+  for (const k of ['phrases', 'mixIn', 'mixOut', 'downbeat', 'lufs', 'mainLufs', 'phraseAnchor', 'phraseConfidence', 'barFeatures', 'vocalMapAuto', 'groove', 'embedding', 'tempoMap', 'beatModel']) if (r[k] !== undefined) patch[k] = r[k];
+  if (r.gridDownbeat !== undefined) patch.gridDownbeat = locked ? !!track.gridDownbeat : r.gridDownbeat; // a locked grid keeps its own
   if (locked && track.downbeat != null) patch.downbeat = track.downbeat;
   if (locked && Number.isFinite(patch.phraseAnchor) && track.bpm > 0 && Number.isFinite(patch.gridOffset)) {
     const beat = 60 / track.bpm;
@@ -825,29 +829,65 @@ export function analysisPatch(track, r, { duration, autoCues = true } = {}) {
 }
 
 /** Everything structure-related from an existing waveform: phrases, downbeat, mixIn, mixOut, autoCues. */
-export function analyzeStructure(waveform, bpm, gridOffset, { startTime = 0, endTime, duration, barFeatures } = {}) {
+export function analyzeStructure(waveform, bpm, gridOffset, { startTime = 0, endTime, duration, barFeatures, downbeatAt } = {}) {
   duration = duration ?? (waveform ? waveform.peak.length / waveform.rate : 0);
   endTime = endTime ?? duration;
-  const { phrases, downbeat, phraseAnchor, phraseConfidence } = detectPhrases(null, 0, bpm, gridOffset, waveform, { startTime, endTime, duration, barFeatures });
+  const { phrases, downbeat, phraseAnchor, phraseConfidence } = detectPhrases(null, 0, bpm, gridOffset, waveform, { startTime, endTime, duration, barFeatures, downbeatAt });
   const { mixIn, mixOut } = mixPoints(phrases, downbeat, bpm, { startTime, endTime, phraseAnchor: phraseConfidence >= 0.3 ? phraseAnchor : undefined });
   const autoCues = autoCuesFor(phrases, { mixIn, mixOut, downbeat: bpm ? downbeat : undefined });
   return { phrases, downbeat, phraseAnchor, phraseConfidence, mixIn, mixOut, autoCues };
 }
 
-export function analyzeTrack(mono, sr) {
+/** The downbeat to give analyzeStructure for a track: its grid offset when that is a known downbeat (gridDownbeat). */
+export const knownDownbeat = (t) => (t?.gridDownbeat && Number.isFinite(t.gridOffset) ? t.gridOffset : undefined);
+
+/**
+ * The beat grid with the AI beat model's beats and downbeats ({ beats, downbeats } in s, server/beat-model.js), from
+ * the DSP grid `dsp` = { bpm, offset }: { bpm, offset, downbeatAt, changed } or null when the model's beats don't
+ * support a steady grid (the DSP grid stays then). With a clear bar phase, offset is that downbeat (within the
+ * first bar) and downbeatAt = offset. `changed` (from gridFromBeats) without 'downbeat': only tempo / beat phase.
+ */
+export function modelGrid(dsp, model) {
+  if (!model || !Array.isArray(model.beats)) return null;
+  const g = gridFromBeats(model.beats, Array.isArray(model.downbeats) ? model.downbeats : [], {
+    bpm: dsp?.bpm > 0 ? dsp.bpm : null, beatOffsetMs: dsp?.bpm > 0 && Number.isFinite(dsp.offset) ? dsp.offset * 1000 : null,
+  });
+  if (!g || !(g.bpm >= 60 && g.bpm <= 200)) return null;
+  const beat = 60 / g.bpm, bar = 4 * beat;
+  const known = g.downbeatMs != null;
+  const ref = (known ? g.downbeatMs : g.beatOffsetMs) / 1000, span = known ? bar : beat;
+  const offset = r3(((ref % span) + span) % span);
+  return { bpm: g.bpm, offset, downbeatAt: known ? offset : undefined, fit: g.fit, changed: g.changed.filter((c) => c !== 'downbeat') };
+}
+
+/**
+ * Full analysis of a mono mix. `opts.beats` = the AI beat model's { beats, downbeats } (optional): they refine the
+ * DSP beat grid (modelGrid) and give the bar phase; the result's beatModel says whether that changed the grid
+ * ('applied': tempo, beat phase or bar phase differ from the DSP's) or not ('kept'); null without the model.
+ */
+export function analyzeTrack(mono, sr, opts = {}) {
   const waveform = computeWaveform(mono, sr);
   const envOut = { lowEnv: null };
-  const beat = detectBpm(mono, sr, { _envOut: envOut });
+  const dspBeat = detectBpm(mono, sr, { _envOut: envOut });
+  const grid = opts.beats ? modelGrid(dspBeat, opts.beats) : null;
+  const beat = grid ? { bpm: grid.bpm, offset: grid.offset, confidence: Math.max(dspBeat.confidence || 0, grid.fit) } : dspBeat;
+  const downbeatAt = grid?.downbeatAt;
   const key = detectKey(mono, sr);
   const trim = trimPoints(mono, sr);
   let energy = 0;
   for (let i = 0; i < waveform.peak.length; i++) energy += waveform.low[i] + waveform.mid[i];
   energy = Math.round(Math.min(10, Math.max(1, energy / waveform.peak.length / 25)));
   const duration = mono.length / sr;
-  const firstPass = analyzeStructure(waveform, beat.bpm, beat.offset, { ...trim, duration });
+  const firstPass = analyzeStructure(waveform, beat.bpm, beat.offset, { ...trim, duration, downbeatAt });
+  let beatModel = opts.beats ? 'kept' : null;
+  if (grid && grid.changed.length) beatModel = 'applied';
+  else if (grid && downbeatAt !== undefined) { // same grid: does the model put "1" where the DSP's bar vote does?
+    const dsp = analyzeStructure(waveform, beat.bpm, beat.offset, { ...trim, duration });
+    if (Math.abs(Math.round((dsp.downbeat - firstPass.downbeat) / (60 / beat.bpm))) % 4) beatModel = 'applied';
+  }
   // Per-bar 4-band + 12-bin chroma, DSP vocal activity map, groove fingerprint / audio embedding, elastic tempoMap
   const barFeatures = beat.bpm ? computeBarFeatures(mono, sr, beat.bpm, firstPass.downbeat) : [];
-  const structure = barFeatures.length ? analyzeStructure(waveform, beat.bpm, beat.offset, { ...trim, duration, barFeatures }) : firstPass;
+  const structure = barFeatures.length ? analyzeStructure(waveform, beat.bpm, beat.offset, { ...trim, duration, barFeatures, downbeatAt }) : firstPass;
   const vad = detectVocalActivity(mono, sr);
   const { groove, embedding } = computeGrooveAndEmbedding(mono, sr, beat.bpm, structure.downbeat, barFeatures, vad.map);
   const tempoMap = beat.bpm ? detectElasticGrid(mono, sr, beat.bpm, beat.offset, envOut.lowEnv) : null;
@@ -858,6 +898,7 @@ export function analyzeTrack(mono, sr) {
     waveform, bpm: beat.bpm, gridOffset: beat.offset, bpmConfidence: beat.confidence, key: key.key, camelot: key.camelot,
     keyConfidence: key.keyConfidence, lufs: loud.lufs, mainLufs: loud.mainLufs, gain: gainForLoudness(loud.mainLufs),
     ...trim, energy, duration, ...structure, barFeatures, vocalMapAuto: vad.encoded || undefined, groove, embedding, tempoMap,
+    beatModel, gridDownbeat: downbeatAt !== undefined,
   };
 }
 
