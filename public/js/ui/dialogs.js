@@ -7,6 +7,7 @@ import { THEMES, JOG_STYLE_OPTIONS, applyTheme, refreshSkinCatalog, selectedThem
 import { controllersPanel } from './controllers-panel.js';
 import { remoteSettingsPane } from './remote-settings.js';
 import { stemsSettingsPane, perTrackMinutes } from '../stems/stems-ui.js';
+import { beatModelSettings } from './beat-model-settings.js';
 import { platform, MOBILE_UNAVAILABLE, APP_VERSION } from '../platform.js';
 import { STYLES, normStyle } from '../automix.js';
 import { SET_SHAPES, PRESETS } from '../smartmix.js';
@@ -541,6 +542,7 @@ export class Dialogs {
     const library = platform.local ? this.localLibrarySettings(chk) : el('div', { class: 'form' },
       field('Download folder (for tracks from media servers)', el('div', { class: 'row' }, dlIn, el('button', { class: 'btn', onclick: async () => { const p = await this.pickFolder('Download folder'); if (p) { dlIn.value = p; set('downloadDir', p); } } }, 'Browse…'))),
       el('label', { class: 'check' }, chk(s.autoAnalyse !== false, (v) => { set('autoAnalyse', v); if (v) app.analyser?.autoQueue({ afterScan: true }); else app.analyser?.cancel(); }), ' Analyse new tracks in the background (BPM, key, waveform, cues)'),
+      beatModelSettings(app),
       (() => { // hosted web app: sign out
         const box = el('div', { class: 'row' });
         api.authStatus?.().then((st) => { if (st?.enabled && st?.loggedIn !== false) box.append(el('button', { class: 'btn sm', onclick: async () => { await api.logout(); location.href = '/login.html'; } }, 'Sign out')); }).catch(() => {});

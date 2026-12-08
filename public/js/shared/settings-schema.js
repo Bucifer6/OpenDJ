@@ -110,6 +110,7 @@ const SCHEMA = {
   link: shape({ enabled: bool(), quantum: num(1, 16), startStopSync: bool() }),
   lyrics: shape({ online: bool(), writeLrc: bool() }),
   stemsModelUrl: str(), stemsModelSha256: str(128), stemsBackend: oneOf('auto', 'wasm'), stemsEngine: oneOf('auto', 'server', 'browser'), stemsAutoPrepare: bool(), stemsOverlap: num(0, 0.75), stemsBackground: bool(), stemsCacheGB: num(1, 4000),
+  beatModel: bool(), beatModelThreads: num(0, 64),
   mixLearning: (v) => (v && typeof v === 'object' && !Array.isArray(v) ? { n: num(0, 1e9)(v.n) ?? 0, bias: Object.fromEntries(Object.entries(v.bias && typeof v.bias === 'object' ? v.bias : {}).filter(([k]) => /^[a-z]{1,16}$/.test(k)).slice(0, 20).map(([k, x]) => [k, num(-5, 5)(x) ?? 0])) } : undefined),
   recording: objOrNull(), broadcast: objOrNull(), lighting: objOrNull(),
   transcodeCacheGB: num(0, 10000),

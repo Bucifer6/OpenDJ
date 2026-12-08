@@ -45,6 +45,15 @@ Used to run the AI stem-separation model in the app. MIT License, © Microsoft C
 ## HT-Demucs model (downloaded on first use, not bundled)
 Stem separation model from Meta's Demucs (https://github.com/facebookresearch/demucs). The Demucs **code** is MIT-licensed; the pretrained **weights are not covered by the MIT licence**: their author says their licence is unclear (trained partly on research-only data), and the ONNX export OpenDJ downloads (npm package `demucs@1.0.0`, only after you agree in the app) says personal and research use only. Use them for personal, research or other non-commercial use only, or point *stemsModelUrl* at a model whose licence suits you. See `docs/RESOURCES_AND_LICENSING.md` §0.1.
 
+## Beat This! model (optional, downloaded on request, not bundled)
+AI beat and downbeat tracker used by the optional "AI beat detection" (Settings → Library) to refine the beat grid of
+the analysis. Beat This! by Francesco Foscarin, Jan Schlüter and Gerhard Widmer (Institute of Computational
+Perception, JKU Linz), MIT licence: <https://github.com/CPJKU/beat_this>. OpenDJ downloads the ONNX export of the
+`final0` checkpoint published by Johannes Gorset with `@jgorset/beat-this` (MIT licence,
+<https://github.com/jgorset/beat-this>), pinned by SHA-256. Its feature extraction and peak picking are reimplemented
+in `public/js/audio/beat-this.js` after both projects (MIT). It runs on the server with ONNX Runtime for Node
+(onnxruntime-node, MIT licence, © Microsoft Corporation), the optional dependency server stems use.
+
 ## Sampler sounds
 - **Air horn** (`public/samples/air-horn.mp3`, bundled): "air horn" by the_mred on Freesound, CC0 1.0 (https://freesound.org/s/741817/), with its trailing silence removed. It plays on the Air Horn pad and, cut into three blasts, on Air Horn ×3. Credits in `public/samples/CREDITS.txt`.
 - **CC0 sound library** (downloaded only when you pick a sound, not bundled): 111 one-shots from Sonic Pi's sample collection, pinned to commit `ed4b23ccb77f0845cbad2b8d911cd36a455ec597`. The collection's README places them under CC0 1.0 and lists the original Freesound creator of each file; OpenDJ keeps the creator and source with each pad (`public/js/audio/sample-catalog.js`, `docs/SOUND_EFFECTS.md`). Loops (including the Amen break recordings) are left out.

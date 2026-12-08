@@ -18,7 +18,7 @@ async function req(method, url, body, raw = false) {
   if (r.status === 401 && !url.startsWith('/api/auth/')) { toLogin(); throw new Error('Login required'); }
   if (!r.ok) {
     let msg = r.statusText; try { msg = (await r.json()).error || msg; } catch { /* not json */ }
-    throw new Error(msg);
+    throw Object.assign(new Error(msg), { status: r.status });
   }
   return raw ? r : r.json();
 }
@@ -46,6 +46,12 @@ export const api = {
   },
   async waveform(id) { try { const r = await req('GET', `/api/tracks/${enc(id)}/waveform`, undefined, true); return await r.arrayBuffer(); } catch { return null; } },
   saveWaveform: (id, bytes) => req('PUT', `/api/tracks/${enc(id)}/waveform`, bytes),
+  // AI beat model (server/beat-model.js): not in the mobile app, which has no server-side ONNX Runtime
+  beatModel: () => (local.enabled ? Promise.resolve({ usable: false, unavailable: 'Not available in the mobile app' }) : req('GET', '/api/beat-model')),
+  beatModelDownload: () => req('POST', '/api/beat-model/download'),
+  beatModelCancel: () => req('POST', '/api/beat-model/cancel'),
+  beatModelDelete: () => req('DELETE', '/api/beat-model'),
+  detectBeats: (id) => req('POST', `/api/beat-model/detect/${enc(id)}`),
   addFiles: (paths) => req('POST', '/api/files', { paths }),
   playlists: () => req('GET', '/api/playlists'),
   createPlaylist: (name, trackIds = [], folder) => req('POST', '/api/playlists', { name, trackIds, folder }),

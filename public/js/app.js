@@ -853,6 +853,8 @@ class App {
       'stems-done': (e) => this.stems?.serverEvent('stems-done', e),
       'stems-failed': (e) => this.stems?.serverEvent('stems-failed', e),
       stems: (e) => this.stems?.serverEvent('stems', e),
+      // AI beat model downloaded: analysed tracks get its check (background-analysis.js)
+      'beat-model': (e) => { if (e?.ready) this.analyser?.refreshBeatModel(); },
     });
     this.engine.on('track-updated', (t) => this.library.updateTrack(t));
     this.analyser.on('progress', (st) => this.library.setAnalysisStatus(st));

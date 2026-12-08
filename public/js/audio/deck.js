@@ -1,7 +1,7 @@
 // A playback deck: transport, cue logic (CDJ-style), hot cues, loops, beat jump, sync, key lock, scratch.
 import { Emitter, clamp } from '../util.js';
 import { api } from '../api.js';
-import { decodeWaveform, toCamelot, camelotCompatible, analyzeStructure, analysisPatch, carryPhraseLufs } from './analysis-core.js';
+import { decodeWaveform, toCamelot, camelotCompatible, analyzeStructure, analysisPatch, carryPhraseLufs, knownDownbeat } from './analysis-core.js';
 import { beatAtTime, localBpmAt } from './features.js';
 import { effectiveGains, LOADED_STEMS } from '../stems/stem-mix.js';
 import { floatToInt16 } from '../stems/stem-dsp.js';
@@ -971,7 +971,7 @@ export class Deck extends Emitter {
     if (!this.track || !this.waveform || !this.bpm) return;
     try {
       const t = this.track;
-      const st = analyzeStructure(this.waveform, this.bpm, this.gridOffset, { startTime: t.startTime, endTime: t.endTime, duration: this.duration || t.duration });
+      const st = analyzeStructure(this.waveform, this.bpm, this.gridOffset, { startTime: t.startTime, endTime: t.endTime, duration: this.duration || t.duration, downbeatAt: knownDownbeat({ ...t, gridOffset: this.gridOffset }) });
       // phrase loudness needs the audio: carry it over from the old phrases (energy-weighted by overlap)
       const patch = { phrases: carryPhraseLufs(t.phrases, st.phrases), mixIn: st.mixIn, mixOut: st.mixOut, downbeat: st.downbeat, phraseAnchor: st.phraseAnchor, phraseConfidence: st.phraseConfidence };
       Object.assign(t, patch);

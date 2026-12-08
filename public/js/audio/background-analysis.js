@@ -8,6 +8,12 @@
 // (analysisPatch / PUT waveform), so a later deck load finds the waveform and skips analysis.
 // (The server-side FFmpeg analyser of the CDJ export only does waveform + BPM, no key/phrases/cues.)
 //
+// AI beat model (optional, Settings → Library): when the server has it on and ready (server/beat-model.js), the
+// server finds each track's beats and downbeats while the browser decodes it, and the worker refines the DSP grid
+// with them (modelGrid in analysis-core.js). Tracks analysed before (or on a deck, which never waits for the model)
+// are checked afterwards: when the model agrees with their grid only `beatModel: 'kept'` is saved; when it doesn't
+// (half / double tempo, beat or bar phase) the track is analysed again with the model's beats.
+//
 // Low priority: one track at a time, an idle gap between tracks (longer while a deck plays), and it waits
 // while a deck is loading or the page is busy (main thread lagging). Works the same in hosted mode.
 //
@@ -21,8 +27,8 @@
 // two full-length channel copies and the transfer ran as one 120–150 ms task while a deck played.
 import { Emitter } from '../util.js';
 import { api } from '../api.js';
-import { analysisPatch } from './analysis-core.js';
-import { AnalysisQueue, needsAnalysis, isUndecodable } from './analysis-queue.js';
+import { analysisPatch, modelGrid } from './analysis-core.js';
+import { AnalysisQueue, needsAnalysis, needsBeatModel, isUndecodable } from './analysis-queue.js';
 
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 const GAP_IDLE = 400, GAP_PLAYING = 4000; // ms between tracks
@@ -31,6 +37,7 @@ const SLICE_MS = 5; // main-thread budget per mix-down slice (one slice per fram
 const MAX_AUTO_DURATION = 20 * 60; // skip automatic background decode of >20 min mixes (would spike ~400+ MB PCM)
 const MAX_AUTO_BYTES = 100 * 1024 * 1024; // 100 MB safety cap for automatic background fetch
 const WORKER_RECYCLE_EVERY = 8; // periodically recycle analysis worker to keep heap bounded during long batches
+const MODEL_CHECK_MS = 60000; // how long the server's "beat model usable" answer is trusted
 
 export class BackgroundAnalyser extends Emitter {
   constructor(app) {
@@ -44,16 +51,29 @@ export class BackgroundAnalyser extends Emitter {
     this._explicit = new Set(); // explicitly user-requested tracks (bypass automatic duration/size cap)
     this._workerRuns = 0;
     this._abort = null;
+    this.modelOn = false; this._modelAt = 0; // AI beat model usable on the server (refreshBeatModel)
   }
 
   get enabled() { return this.app.settings.autoAnalyse !== false; }
   get engine() { return this.app.engine; }
 
+  /** Ask the server whether the AI beat model can run; when it can, analysed tracks are queued for its check. */
+  async refreshBeatModel() {
+    this._modelAt = Date.now();
+    const was = this.modelOn;
+    try { this.modelOn = !!(await api.beatModel())?.usable; } catch { this.modelOn = false; }
+    if (this.modelOn && !was) this.autoQueue();
+    return this.modelOn;
+  }
+
   /** Queue every track that needs analysis (automatic: after a scan, at start-up, when tracks arrive). */
   autoQueue({ afterScan = false } = {}) {
     if (afterScan) this.userStopped = false;
+    if (Date.now() - this._modelAt > MODEL_CHECK_MS) this.refreshBeatModel();
     if (!this.enabled || this.userStopped) return 0;
-    const ids = [...this.app.library.tracks.values()].filter((t) => needsAnalysis(t) && !this._failed.has(t.id)).map((t) => t.id);
+    const all = [...this.app.library.tracks.values()].filter((t) => !this._failed.has(t.id));
+    const ids = all.filter((t) => needsAnalysis(t)).map((t) => t.id);
+    if (this.modelOn) ids.push(...all.filter((t) => needsBeatModel(t)).map((t) => t.id)); // after the new tracks
     const n = this.queue.add(ids);
     if (this.queue.size) this.start();
     return n;
@@ -102,7 +122,8 @@ export class BackgroundAnalyser extends Emitter {
   }
 
   /** Still to analyse? (A forced track counts even after a library re-sync from the server marks it analysed.) */
-  _wanted(t) { return !!t && (needsAnalysis(t, { explicit: true }) || (this._forced.has(t.id) && needsAnalysis({ ...t, analyzed: false }, { explicit: true }))); }
+  _wanted(t) { return !!t && (this._needsFull(t) || (this.modelOn && needsBeatModel(t))); }
+  _needsFull(t) { return needsAnalysis(t, { explicit: true }) || (this._forced.has(t.id) && needsAnalysis({ ...t, analyzed: false }, { explicit: true })); }
 
   async _loop() {
     const lib = this.app.library;
@@ -116,7 +137,7 @@ export class BackgroundAnalyser extends Emitter {
       this.current = t;
       this.emit('progress', this.status());
       let ok = false;
-      try { ok = await this.analyseTrack(t); } catch (e) { console.warn('analysis failed', t.title, e); }
+      try { ok = this._needsFull(t) ? await this.analyseTrack(t) : await this.checkBeats(t); } catch (e) { console.warn('analysis failed', t.title, e); }
       this._forced.delete(id);
       this._explicit.delete(id);
       this.queue.finished(ok);
@@ -161,7 +182,7 @@ export class BackgroundAnalyser extends Emitter {
     if (this.paused) { this.paused = false; this.emit('progress', this.status()); }
   }
 
-  analyseInWorker(mono, sampleRate, signal) {
+  analyseInWorker(mono, sampleRate, signal, beats) {
     const w = this.worker();
     return new Promise((resolve, reject) => {
       const id = ++this._wid;
@@ -170,7 +191,7 @@ export class BackgroundAnalyser extends Emitter {
       const cleanup = () => { w.removeEventListener('message', onMsg); signal?.removeEventListener('abort', onAbort); };
       w.addEventListener('message', onMsg);
       signal?.addEventListener('abort', onAbort, { once: true });
-      w.postMessage({ id, mono, sampleRate }, [mono.buffer]);
+      w.postMessage({ id, mono, sampleRate, beats }, [mono.buffer]);
     });
   }
 
@@ -196,11 +217,58 @@ export class BackgroundAnalyser extends Emitter {
     return mono;
   }
 
-  /** Analyse one track like Deck.load does and save the result. Resolves true on success. */
-  async analyseTrack(track) {
+  /**
+   * The AI beat model's beats for a track: { beats, downbeats }, { failed: true } when the model could not read it,
+   * null when the model is off (or was turned off meanwhile).
+   */
+  async modelBeats(id) {
+    if (!this.modelOn) return null;
+    try { return await api.detectBeats(id); } catch (e) {
+      if (e.status === 422) return { failed: true };
+      if (e.status === 409) this.modelOn = false; // turned off / removed meanwhile
+      else console.warn('beat model', e.message);
+      return null;
+    }
+  }
+
+  /**
+   * An analysed track's check by the AI beat model: when its beats agree with the track's grid (tempo, beat phase and
+   * bar phase) only that is saved, otherwise the track is analysed again with them. Resolves true on success.
+   */
+  async checkBeats(track) {
+    if (this.engine.decks.some((d) => d.track?.id === track.id)) return true; // not under a loaded deck: next time
+    const m = await this.modelBeats(track.id);
+    if (!m) return false;
+    const cur = this.app.library.track(track.id) || track;
+    if (!needsBeatModel(cur)) return true;
+    const save = async (patch) => {
+      const saved = await api.updateTrack(track.id, patch);
+      this.app.library.updateTrack(saved || { id: track.id, ...patch });
+      return true;
+    };
+    if (m.failed) return save({ beatModel: 'failed' });
+    const g = modelGrid({ bpm: cur.bpm, offset: cur.gridOffset }, m);
+    if (!g) return save({ beatModel: 'kept' }); // no steady grid in the model's beats, or a different tempo: keep the DSP's
+    const beat = 60 / cur.bpm;
+    const sameBar = g.downbeatAt === undefined || !Number.isFinite(cur.downbeat)
+      || !(Math.abs(Math.round((cur.downbeat - g.downbeatAt) / beat)) % 4);
+    if (!g.changed.length && sameBar) {
+      // agrees: the stored downbeat (on the track's own grid) becomes the grid offset, as a known downbeat
+      return save(g.downbeatAt !== undefined && Number.isFinite(cur.downbeat) ? { beatModel: 'kept', gridOffset: cur.downbeat, gridDownbeat: true } : { beatModel: 'kept' });
+    }
+    return this.analyseTrack(cur, { beats: m, again: true });
+  }
+
+  /**
+   * Analyse one track like Deck.load does and save the result. Resolves true on success. `beats`: the AI beat
+   * model's result when the caller has it already; `again`: re-analyse an analysed track (checkBeats).
+   */
+  async analyseTrack(track, { beats, again = false } = {}) {
     const manual = this._explicit.has(track.id) || this._forced.has(track.id);
     if (!manual && Number(track.duration) > MAX_AUTO_DURATION) return false;
     const ac = new AbortController(); this._abort = ac;
+    // the server finds the beats while this window downloads and decodes the track
+    const modelP = beats ? Promise.resolve(beats) : this.modelBeats(track.id);
     try {
       const res = await fetch(api.streamUrl(track.id), { signal: ac.signal, credentials: 'same-origin' });
       if (!res.ok) {
@@ -224,11 +292,14 @@ export class BackgroundAnalyser extends Emitter {
       const mono = await this.mixDown(buf, ac.signal);
       buf = null;
       if (!mono) return false;
-      const r = await this.analyseInWorker(mono, sampleRate, ac.signal);
+      const m = await modelP;
+      if (ac.signal.aborted) return false;
+      const r = await this.analyseInWorker(mono, sampleRate, ac.signal, m && !m.failed ? m : undefined);
       // the track may have been analysed on a deck meanwhile (or edited): use its latest state
       const cur = this.app.library.track(track.id) || track;
-      if (cur.analyzed && !this._forced.has(track.id)) return true;
+      if (cur.analyzed && !this._forced.has(track.id) && !(again && needsBeatModel(cur))) return true;
       const patch = analysisPatch(cur, r.result, { duration, autoCues: this.app.settings.autoCues });
+      if (m?.failed) patch.beatModel = 'failed';
       await api.saveWaveform(track.id, r.wave);
       const saved = await api.updateTrack(track.id, patch);
       this.app.library.updateTrack(saved || { id: track.id, ...patch });

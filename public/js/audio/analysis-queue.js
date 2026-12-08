@@ -16,6 +16,20 @@ export function needsAnalysis(t, { explicit = false } = {}) {
   return true;
 }
 
+/**
+ * Does this analysed track still wait for the AI beat model (server/beat-model.js) to check its beat grid? Only when
+ * the model is on and ready (the caller knows). Skipped like needsAnalysis: locked grids, missing / unreadable files,
+ * streaming-only tracks; tracks the model already handled (beatModel 'applied' / 'kept' / 'failed'); and recordings
+ * longer than 20 minutes (DJ mixes: the model hears only their first 20 minutes, MAX_SECONDS in server/beat-model.js).
+ */
+export function needsBeatModel(t) {
+  if (!t || !t.analyzed || t.missing || t.unreadable || t.beatModel) return false;
+  if (Number(t.duration) > 20 * 60) return false;
+  if (t.bpmLocked || t.gridLocked) return false;
+  if (t.sourceType === 'remote' && !t.localPath) return false;
+  return true;
+}
+
 /** FIFO of track ids with de-duplication, priority insertion and progress counters. */
 export class AnalysisQueue {
   constructor() { this.ids = []; this.set = new Set(); this.done = 0; this.failed = 0; this.total = 0; }

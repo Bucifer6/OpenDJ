@@ -37,6 +37,7 @@ import { registerBroadcastRoutes } from './broadcast.js';
 import { registerCdjRoutes } from './cdj/routes.js';
 import { findIdenticalTrack } from './upload-dedupe.js';
 import { registerStemRoutes } from './stems.js';
+import { registerBeatModelRoutes } from './beat-model.js';
 import { installAppLog, appLog, readAppLog, logLine } from './applog.js';
 import { registerUpdateRoutes } from './update.js';
 import { writeTrackTagsToFile } from './tag-writer.js';
@@ -1036,6 +1037,7 @@ export function createServer({ dataDir = defaultDataDir(), log = console, auth: 
     try { const r = remoteStream(library, t); return r?.url ? { url: r.url, headers: r.headers || {} } : null; } catch { return null; }
   };
   const stems = registerStemRoutes({ route, library, emit, restricted, input: stemsInput });
+  const beatModel = registerBeatModelRoutes({ route, library, emit, restricted, input: stemsInput });
   registerLyricsRoutes({ route, library, emit, dataDir, canRead: readable, canWrite: readable });
   const recording = registerRecordingRoutes({ route, library, emit, pathAllowed, allowedRoots });
   const broadcast = registerBroadcastRoutes({ route, library, emit, pathAllowed: readable, log });
@@ -1205,6 +1207,7 @@ export function createServer({ dataDir = defaultDataDir(), log = console, auth: 
       () => lighting?.close?.(),
       () => link?.close?.(),
       () => stems?.close?.(),
+      () => beatModel?.close?.(),
       () => recording?.close?.(),
       () => broadcast?.close?.(),
       () => mcp?.close?.(),
@@ -1221,7 +1224,7 @@ export function createServer({ dataDir = defaultDataDir(), log = console, auth: 
     if (!pending.length) return Promise.resolve();
     return Promise.race([Promise.all(pending), new Promise((r) => { const t = setTimeout(r, 2500); t.unref?.(); })]);
   };
-  return { server, library, history, downloads, transcoder, auth, lighting, link, stems, recording, broadcast, mcp, updates, ffmpegReady: ffReady, shutdown, newId };
+  return { server, library, history, downloads, transcoder, auth, lighting, link, stems, beatModel, recording, broadcast, mcp, updates, ffmpegReady: ffReady, shutdown, newId };
 }
 
 /**
