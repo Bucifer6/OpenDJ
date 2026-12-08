@@ -5,6 +5,7 @@
 // Approximations: no key lock (pitch follows the tempo change of at most a few percent), no AI stems, no tricks.
 import { api } from './api.js';
 import { mixLevels, dynamicMixLevels, DROP_STYLES } from './automix.js';
+import { withBassSwap, smoothSwapWidth } from './bass-swap.js';
 import { createEq } from './audio/eq.js';
 import { faderGain, dbToGain } from './audio/curves.js';
 import { StereoPhaseVocoder } from './audio/phase-vocoder.js';
@@ -37,11 +38,11 @@ export function stretchSlice(ctx, buf, startSec, outSeconds, rate, pitch = 1) {
 const FULL = faderGain(0.8, 'log');
 
 /** Fader / EQ / filter lanes of a blend plan: [{ k, inVol, outVol, inLow, outLow, … }] at `steps` + 1 points. */
-export function planLanes(style, kSwap = null, steps = 64) {
+export function planLanes(style, kSwap = null, steps = 64, { bassSwap = 'smooth', swapWidth = smoothSwapWidth(16 * 4) } = {}) {
   if (DROP_STYLES.has(style)) return null;
   return Array.from({ length: steps + 1 }, (_, i) => {
     const k = i / steps;
-    return { k, ...mixLevels(style, k, kSwap != null && k >= kSwap ? kSwap : null) };
+    return { k, ...withBassSwap(mixLevels(style, k, kSwap != null && k >= kSwap ? kSwap : null), style, k, { mode: bassSwap, centre: kSwap, width: swapWidth }) };
   });
 }
 
@@ -120,12 +121,14 @@ export async function renderTransition(ctx, plan, { preBars = 4, postBars = 4, g
   o.src.start(0, o.src._preStretched ? 0 : outStart);
   o.fader.gain.setValueAtTime(1, 0);
   if (!drop) {
-    const lanes = plan.lanes || planLanes(plan.style, plan.kSwap);
+    const swap = { bassSwap: plan.bassSwap, swapWidth: plan.swapWidth ?? smoothSwapWidth(plan.len / (plan.beatLen || 0.5)) };
+    const lanes = plan.lanes || planLanes(plan.style, plan.kSwap, 64, swap);
     n.src.start(pre, n.src._preStretched ? 0 : inStart);
     for (const L of lanes) {
       const t = pre + L.k * span;
       const eff = plan.outTrack?.barFeatures && plan.inTrack?.barFeatures
-        ? dynamicMixLevels(plan.style, L.k, plan.kSwap != null && L.k >= plan.kSwap ? plan.kSwap : null, { out: plan.outTrack, inn: plan.inTrack, outPos: plan.begin + L.k * span * outRate, inPos: inStart + L.k * span * innRate })
+        ? withBassSwap(dynamicMixLevels(plan.style, L.k, plan.kSwap != null && L.k >= plan.kSwap ? plan.kSwap : null, { out: plan.outTrack, inn: plan.inTrack, outPos: plan.begin + L.k * span * outRate, inPos: inStart + L.k * span * innRate }),
+          plan.style, L.k, { mode: swap.bassSwap, centre: plan.kSwap, width: swap.swapWidth })
         : L;
       set(o, t, eff, 'out'); set(n, t, eff, 'in');
     }

@@ -44,7 +44,9 @@ const songs = [124, 126, 125].map((bpm, i) => ({ id: `s${i + 1}`, title: `Remote
 const sub = await fakeSubsonic({ songs, playlists: [{ id: 'p1', name: 'Friday Night', songIds: ['s2', 's1', 's3'] }] });
 
 const app = await start({ port: 0, dataDir: path.join(tmp, 'data') });
-const browser = await chromium.launch({ args: ['--autoplay-policy=no-user-gesture-required'] });
+const launch = { args: ['--autoplay-policy=no-user-gesture-required'] };
+if (process.env.OPENDJ_CHROMIUM) launch.executablePath = process.env.OPENDJ_CHROMIUM;
+const browser = await chromium.launch(launch);
 const page = await browser.newPage({ viewport: { width: 1600, height: 960 } });
 const errors = [];
 page.on('console', (m) => { if (m.type() === 'error') errors.push(m.text()); });

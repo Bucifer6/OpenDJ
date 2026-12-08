@@ -93,6 +93,18 @@ export function learnChoice(learning, chosen, planned) {
  *   settings' fixed length: only the style is planned), learning (settings.mixLearning), styles (limit the choice) }
  * @returns {{ style, bars, beats, vocals: 'hold-in'|null, score, why, lengthWhy, options: {style,bars,score}[] }}
  */
+/** Beat-grid confidence at or above which a long beat-matched blend costs nothing extra. */
+export const RHYTHM_SURE = 0.7;
+
+/**
+ * How far both beat grids can be trusted, 0..1: the lower of the two tracks' bpmConfidence, null when neither track
+ * reports one. A grid the user locked counts as sure.
+ */
+export function rhythmEvidence(out, inn) {
+  const c = [out, inn].map((t) => (t?.bpmLocked || t?.gridLocked ? 1 : t?.bpmConfidence == null || t.bpmConfidence === '' ? null : num(t.bpmConfidence))).filter((v) => v != null);
+  return c.length ? Math.max(0, Math.min(1, Math.min(...c))) : null;
+}
+
 export function planBestTransition(out, inn, opts = {}) {
   const ba = num(out?.bpm) || 0, bb = num(inn?.bpm) || 0, grid = !!(ba && bb);
   const d = grid ? tempoDistance(ba, bb) : 0, bigJump = d > LOG_BPM_JUMP;
@@ -107,6 +119,7 @@ export function planBestTransition(out, inn, opts = {}) {
   // genre family of the pair (P2.1): technique preferences, blend lengths and the effect budget
   const famId = opts.family !== undefined ? opts.family : pairFamily(out, inn), fam = FAMILIES[famId] || null;
   const outBar = ba ? 240 / ba : 2, inBar = bb ? 240 / bb : 2;
+  const rhythm = rhythmEvidence(out, inn);
   const cands = [];
 
   const add = (style, bars, parts, extra = {}) => {
@@ -144,6 +157,9 @@ export function planBestTransition(out, inn, opts = {}) {
           // the family's usual overlap (house: 16 bars); stronger for club music, which is blended rather than cut
           else if (fam.bestBars.includes(bars)) p.push([['house', 'techno', 'trance', 'lounge', 'disco'].includes(famId) ? 1.6 : 0.8, null]);
         }
+        // rhythm evidence: the weaker of the two beat grids. Under 0.35 only drop styles are offered (automix.js);
+        // between that and 0.7 a long beat-matched overlap gets riskier the shakier the grid, so it costs more per bar
+        if (rhythm != null && rhythm < RHYTHM_SURE) p.push([-((RHYTHM_SURE - rhythm) / (RHYTHM_SURE - 0.35)) * bars * 0.45, rhythm < 0.55 && bars > 8 ? 'beat grid unsure: shorter overlap' : null]);
         // tempo: the incoming track plays at the outgoing tempo for the whole overlap
         if (d > 0.005) p.push([-d * 100 * (0.5 + bars / 16), d > 0.03 ? `${Math.round((Math.exp(d) - 1) * 100)} % tempo gap` : null]);
         // key
