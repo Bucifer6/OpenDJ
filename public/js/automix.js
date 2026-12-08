@@ -22,6 +22,7 @@ import { audibleOffset, MIN_CONFIDENCE, phaseErrorSec } from './audio/beat-phase
 import { barProfileAt } from './audio/features.js';
 import { isVocalSolo } from './stems/stem-fx.js';
 import { bassSwapMode, smoothSwapWidth, withBassSwap, smoothSwapCurve } from './bass-swap.js';
+import { validatePlan, transitionReport } from './transition-plan.js';
 
 function sampleRandom(arr, k) {
   const n = arr.length;
@@ -1640,9 +1641,11 @@ export class AutoMix extends Emitter {
     let { style, why, plan: planned } = this.styleFor(this.idx, this.app.library?.track?.(out.track.id) || out.track) || { style: 'blend' };
     if (upcoming?.adaptive) { style = upcoming.style; why = upcoming.why; planned = upcoming.adaptive; }
     let vocals = planned?.vocals || null;
-    if (STEM_STYLES.has(style) && !(out.stemsReady && inn.stemsReady)) { style = 'blend'; vocals = 'hold-in'; why = `${why ? why + '; ' : ''}AI stems not loaded on both decks: smooth blend`; }
-    if (!out.playing) style = 'cut'; // the outgoing track already ended: just start the next one
-    if (DROP_STYLES.has(style) && (!out.bpm || !inn.bpm) && style !== 'echo' && style !== 'cut') style = 'echo';
+    const plannedStyle = style, fallbacks = [];
+    const fallBack = (to, reason) => { if (to !== style) fallbacks.push({ from: style, to, reason }); style = to; };
+    if (STEM_STYLES.has(style) && !(out.stemsReady && inn.stemsReady)) { fallBack('blend', 'stems: AI stems not loaded on both decks'); vocals = 'hold-in'; why = `${why ? why + '; ' : ''}AI stems not loaded on both decks: smooth blend`; }
+    if (!out.playing) fallBack('cut', 'ended: the outgoing track already stopped'); // just start the next one
+    if (DROP_STYLES.has(style) && (!out.bpm || !inn.bpm) && style !== 'echo' && style !== 'cut') fallBack('echo', 'grid: no beat grid for the effect');
     // a big tempo gap (> 8 %, half / double time allowed) is never beat-matched: a blend would play the incoming track
     // far off its own tempo (122 -> 96 BPM at +27 %) and then glide back. Blend styles fall back to echo out / cut,
     // as the Auto style does, and every drop style starts the incoming track at its own tempo on the bar line.
@@ -1650,7 +1653,7 @@ export class AutoMix extends Emitter {
     if (bigJump && !DROP_STYLES.has(style)) {
       const de = (Number(inn.track?.energy) || 0) - (Number(out.track?.energy) || 0);
       const was = STYLE_LABEL[style] || style;
-      style = de >= 2 ? 'cut' : 'echo';
+      fallBack(de >= 2 ? 'cut' : 'echo', `tempo: ${Math.round(outBpm)} → ${Math.round(inn.bpm)} BPM is too far to beat-match`);
       why = `${why ? why + '; ' : ''}${Math.round(outBpm)} → ${Math.round(inn.bpm)} BPM is too far to beat-match: ${STYLE_LABEL[style]} instead of ${was}`;
     }
     const length = upcoming?.adaptive && style === upcoming.style ? upcoming.length : planned && planned.style === style && this.opts.lengthMode === 'auto' ? { beats: planned.beats, bars: planned.bars, auto: true, why: planned.lengthWhy }
@@ -1733,8 +1736,32 @@ export class AutoMix extends Emitter {
     tr.echoBeats = echoBeatsFor(this.fresh(out.track), this.fresh(inn.track));
     this.idx++;
     this.upcoming = null;
-    this.emit('transition', { style, why, length: tr.length });
+    tr.report = this.reportTransition(tr, { plan, plannedStyle, fallbacks, pos, cue, oi, ii, immediate });
+    this.emit('transition', { style, why, length: tr.length, report: tr.report });
     this.emit('state');
+  }
+
+  /**
+   * The report of a transition that just started (transition-plan.js transitionReport): planned and actual start,
+   * bar-phase error, fallbacks and the plan check. Kept in this.reports (last 50) and logged when something is off.
+   */
+  reportTransition(tr, { plan, plannedStyle, fallbacks, pos, cue, oi, ii, immediate }) {
+    try {
+      const drop = !!tr.drop, outRate = tr.out.rate || 1, innRate = tr.inn.rate || 1;
+      const check = validatePlan(drop
+        ? { style: tr.style, begin: pos, drop: plan.drop, inStart: cue, beatLen: tr.out.beatLen }
+        : { style: tr.style, begin: pos, len: tr.dur / 1000 * outRate, inStart: tr.inStart, innRate, outRate, beatLen: tr.out.beatLen, kSwap: tr.kSwapEst, bassSwap: tr.bassSwap, swapWidth: tr.swapWidth },
+      { out: oi, inn: ii });
+      const r = transitionReport({ outTrack: tr.out.track, inTrack: tr.inn.track, style: tr.style, plannedStyle, why: tr.why,
+        plannedStart: immediate ? null : plan.start ?? plan.begin ?? null, startedAt: pos, outRate,
+        outGrid: oi, inGrid: ii, inStart: drop ? cue : tr.inStart, fallbacks, issues: check.issues });
+      this.reports = [...(this.reports || []).slice(-49), r];
+      if (r.fallbacks.length || r.issues.some((i) => i.severity !== 'warn') || Math.abs(r.lateSec ?? 0) > 0.25 || Math.abs(r.startErrorMs ?? 0) > 20) console.info('[automix] transition report', r);
+      return r;
+    } catch (e) {
+      console.warn('transition report failed', e);
+      return null;
+    }
   }
 
   /** Drop styles: start the outgoing track's effect. */

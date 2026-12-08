@@ -13,6 +13,7 @@
 import { planAdaptiveTransition } from './adaptive-dj.js';
 import { planTransition, incomingStart, DROP_STYLES, SWAP_STYLES, phraseSwapPoint } from './automix.js';
 import { renderTransition } from './automix-preview.js';
+import { validatePlan } from './transition-plan.js';
 import { echoBeatsFor } from './dj-styles.js';
 import { bassSwapMode, smoothSwapWidth } from './bass-swap.js';
 
@@ -70,17 +71,23 @@ export function planSet(tracks, { start = 0, entry = start, rate = 1, firstPlan 
   let position = start, enteredAt = entry;
   for (let i = 0; i + 1 < tracks.length; i++) {
     const out = tracks[i], inn = tracks[i + 1], outRate = i === 0 ? rate : 1;
-    let plan = null;
+    let plan = null, fallbackReason = null;
     if (i === 0 && firstPlan && String(firstPlan.outTrack?.id) === String(out.id) && String(firstPlan.inTrack?.id) === String(inn.id)
       && firstPlan.begin >= position - 1e-6) plan = firstPlan;
     if (!plan) {
       const a = planAdaptiveTransition(out, inn, { position, entry: enteredAt, rate: outRate, keepSync, doubleDrops });
       if (a) plan = planFromAdaptive(out, inn, a, outRate, { bassSwap });
     }
+    // the plan rules (transition-plan.js): a plan that breaks them is replaced by the fallback cut below
+    if (plan) {
+      const v = validatePlan(plan, { out, inn });
+      plan = v.fallback ? null : { ...v.plan, issues: v.issues };
+      if (v.fallback) fallbackReason = v.fallback.reason;
+    }
     if (!plan) {
       // no usable section plan (e.g. no beat grid): a cut on the outgoing track's mix-out point
       const t = planTransition(out, 'cut', { transitionBeats: 32, skipSilence: true });
-      if (finite(t.drop) && t.begin >= position) plan = planFromAdaptive(out, inn, { style: 'cut', timing: t, inStart: incomingStart(inn), why: 'fallback cut' }, outRate, { bassSwap });
+      if (finite(t.drop) && t.begin >= position) plan = { ...planFromAdaptive(out, inn, { style: 'cut', timing: t, inStart: incomingStart(inn), why: `fallback cut${fallbackReason ? ` (${fallbackReason})` : ''}` }, outRate, { bassSwap }), fallback: fallbackReason || 'no section plan' };
     }
     if (!plan || plan.begin < position - 1e-6) break;
     plans.push(plan);
