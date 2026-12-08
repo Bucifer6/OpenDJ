@@ -229,7 +229,8 @@ export class Channel extends Emitter {
       const band = this.eq.bands[key === 'eqLow' ? 'low' : key === 'eqMid' ? 'mid' : 'high'];
       if (!band || typeof band.gain?.setValueCurveAtTime !== 'function') return false;
       const curve = new Float32Array(n);
-      for (let i = 0; i < n; i++) curve[i] = isoKnobGain(clamp(Number.isFinite(values[i]) ? values[i] : 0, -1, 1));
+      const law = typeof this.eq.gainFor === 'function' ? (v) => this.eq.gainFor(key, v) : isoKnobGain; // the preset's own knob law
+      for (let i = 0; i < n; i++) curve[i] = law(clamp(Number.isFinite(values[i]) ? values[i] : 0, -1, 1));
       try {
         cancel(band.gain);
         band.gain.setValueCurveAtTime(curve, t, dur);
@@ -370,7 +371,11 @@ export class Channel extends Emitter {
   apply() {
     const s = this.state, t = this.ctx.currentTime, k = 0.012, mx = mixerOf(this.engine);
     this.trimNode.gain.setTargetAtTime(dbToGain(s.trim * 12 + s.autoGain), t, k);
-    if (!(this._eqHoldUntil > t) && !(this._autoHold && (this._autoHold.eqLow > t || this._autoHold.eqMid > t || this._autoHold.eqHigh > t))) this.eq?.set(s, t, k); // (a scheduled swap/curve is pending)
+    // a scheduled swap holds the whole EQ until it lands; an audio-clock curve holds only its own band
+    if (!(this._eqHoldUntil > t)) {
+      const held = this._autoHold ? ['eqLow', 'eqMid', 'eqHigh'].filter((key) => this._autoHold[key] > t) : [];
+      this.eq?.set(s, t, k, held.length ? new Set(held) : null);
+    }
     const db = (v) => 20 * Math.log10(Math.max(0.01, v));
     // AI stems (deck worklet) when the track has them, else lazy DSP "quick stems" (built only when VOC/INST < 1)
     const ai = !!this.aiStems, vocal = ai ? 1 : s.vocal, inst = ai ? 1 : s.inst;

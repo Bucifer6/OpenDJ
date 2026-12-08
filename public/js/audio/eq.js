@@ -102,11 +102,14 @@ function isolator(ctx, { xover = ISO_XOVER, order = 8, boost = 6, cut = 26, kill
   const [low, mid, high] = s.bands, law = { boost, cut, killFrom, killTo };
   return {
     input: s.input, output: s.output, biquads: s.biquads.length, bands: { low, mid, high },
-    set(st, t, k = K) {
-      high.gain.setTargetAtTime(isoLaw(st.eqHigh, law), t, k);
-      mid.gain.setTargetAtTime(isoLaw(st.eqMid, law), t, k);
-      low.gain.setTargetAtTime(isoLaw(st.eqLow, law), t, k);
+    // skip: logical keys an audio-clock curve owns right now (Channel.scheduleCurve), left alone
+    set(st, t, k = K, skip = null) {
+      if (!skip?.has('eqHigh')) high.gain.setTargetAtTime(isoLaw(st.eqHigh, law), t, k);
+      if (!skip?.has('eqMid')) mid.gain.setTargetAtTime(isoLaw(st.eqMid, law), t, k);
+      if (!skip?.has('eqLow')) low.gain.setTargetAtTime(isoLaw(st.eqLow, law), t, k);
     },
+    /** Linear band gain of a logical knob value under this preset's law (audio-clock curves). */
+    gainFor: (key, v) => isoLaw(v, law),
     dispose: s.dispose,
   };
 }
@@ -137,12 +140,13 @@ function fourBand(ctx, { order = 8 } = {}) {
   const mids = (st, key) => (Number.isFinite(st[key]) ? st[key] : st.eqMid || 0);
   return {
     input: s.input, output: s.output, biquads: s.biquads.length, bands: { low, midLow, midHigh, high },
-    set(st, t, k = K) {
-      high.gain.setTargetAtTime(isoKnobGain(st.eqHigh), t, k);
+    set(st, t, k = K, skip = null) {
+      if (!skip?.has('eqHigh')) high.gain.setTargetAtTime(isoKnobGain(st.eqHigh), t, k);
       midHigh.gain.setTargetAtTime(dbToGain(cutKnobDb(mids(st, 'eqMidHigh'))), t, k);
       midLow.gain.setTargetAtTime(dbToGain(cutKnobDb(mids(st, 'eqMidLow'))), t, k);
-      low.gain.setTargetAtTime(isoKnobGain(st.eqLow), t, k);
+      if (!skip?.has('eqLow')) low.gain.setTargetAtTime(isoKnobGain(st.eqLow), t, k);
     },
+    gainFor: (key, v) => isoKnobGain(v),
     dispose: s.dispose,
   };
 }

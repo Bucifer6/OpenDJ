@@ -21,6 +21,7 @@ import { echoBeatsFor, styleFamily } from './dj-styles.js';
 import { audibleOffset, MIN_CONFIDENCE, phaseErrorSec } from './audio/beat-phase.js';
 import { barProfileAt } from './audio/features.js';
 import { isVocalSolo } from './stems/stem-fx.js';
+import { bassSwapMode, smoothSwapWidth, withBassSwap, smoothSwapCurve } from './bass-swap.js';
 
 function sampleRandom(arr, k) {
   const n = arr.length;
@@ -1000,10 +1001,14 @@ export class AutoMix extends Emitter {
     const len = drop ? 0 : plan.len, lenIn = len * innRate / outRate;
     const swapAt = drop ? null : u.adaptive?.swapIn ?? (SWAP_STYLES.has(style) ? phraseSwapPoint(ii, inStart, lenIn) : null);
     const kSwap = swapAt != null && lenIn > 0 ? clamp01((swapAt - inStart) / lenIn) : style === 'bassswap' ? 0.5 : null;
-    const lanes = drop ? null : Array.from({ length: 65 }, (_, i) => { const k = i / 64; return { k, ...mixLevels(style, k, kSwap != null && k >= kSwap ? kSwap : null) }; });
+    const bassSwap = bassSwapMode(this.opts.bassSwap), swapWidth = smoothSwapWidth(len / (outBpm ? 60 / (cur.bpm || outBpm) : 0.5));
+    const lanes = drop ? null : Array.from({ length: 65 }, (_, i) => {
+      const k = i / 64;
+      return { k, ...withBassSwap(mixLevels(style, k, kSwap != null && k >= kSwap ? kSwap : null), style, k, { mode: bassSwap, centre: kSwap, width: swapWidth }) };
+    });
     return {
       style, why: u.why, length: u.length, begin: plan.begin, len, drop: drop ? plan.drop : null, end: drop ? plan.drop : plan.start + len,
-      inStart, kSwap, lanes, outRate, innRate: drop ? 1 : innRate, beatLen: outBpm ? 60 / (cur.bpm || outBpm) : 0.5,
+      inStart, kSwap, lanes, bassSwap, swapWidth, outRate, innRate: drop ? 1 : innRate, beatLen: outBpm ? 60 / (cur.bpm || outBpm) : 0.5,
       check: u.adaptive?.check || null, landing: u.adaptive?.landing ?? null, doubleDrop: !!u.adaptive?.doubleDrop,
       position: cur.position, beginsIn: nt.beginsIn, outTrack: cur.track, inTrack: next, nudge: this.nudges?.get(next) || null,
       echoBeats: echoBeatsFor(this.fresh(cur.track), this.fresh(next)),
@@ -1699,6 +1704,10 @@ export class AutoMix extends Emitter {
       inn.play({ at: posAt, instant: true }); // on the beat even if the message reaches the audio thread late
       const lenIn = inn.bpm && out.bpm ? len * (inn.rate || 1) / (out.rate || 1) : len;
       Object.assign(tr, { dur: durWall * 1000, inStart, swapAt: upcoming?.adaptive?.swapIn ?? (SWAP_STYLES.has(style) ? phraseSwapPoint(ii, inStart, lenIn) : null), kSwap: null });
+      // where the lows should change hands (progress), before the executor schedules the swap on the audio clock
+      tr.kSwapEst = tr.swapAt != null && lenIn > 0 ? clamp01((tr.swapAt - inStart) / lenIn) : null;
+      tr.bassSwap = bassSwapMode(this.opts.bassSwap);
+      tr.swapWidth = smoothSwapWidth(len / (out.beatLen || 0.5));
       // Unified audio-clock tempo morph: ramp both decks sample-accurately together so tempo glides without fighting keepPhase()
       if (tr.morph && Number.isFinite(posAt) && typeof out.post === 'function' && typeof inn.post === 'function') {
         const rampDur = durWall * 0.9;
@@ -1749,23 +1758,58 @@ export class AutoMix extends Emitter {
     }
   }
 
-  /** Pre-schedule smooth fader curves directly on the Web Audio clock so UI stalls cannot stutter blends. */
-  scheduleTransitionCurves(tr, startAt) {
+  /**
+   * Pre-schedule smooth fader curves directly on the Web Audio clock so UI stalls cannot stutter blends. From progress
+   * `fromK` (0: the whole transition) at audio time `startAt`, with the bass swap at `kSwap` (the estimate when not
+   * known yet). Lanes the DJ has taken over are left alone.
+   */
+  scheduleTransitionCurves(tr, startAt, fromK = 0, kSwap = tr.kSwapEst ?? 0.5) {
     if (!Number.isFinite(startAt) || !(tr.dur > 100)) return;
     const chO = this.engine.channels[tr.out.index], chI = this.engine.channels[tr.inn.index];
     if (typeof chO?.scheduleCurve !== 'function' || typeof chI?.scheduleCurve !== 'function') return;
-    const N = 65, vO = new Float32Array(N), vI = new Float32Array(N);
-    const durSec = tr.dur / 1000;
-    const kSwapEst = tr.swapAt != null && tr.inn.bpm ? clamp01((tr.swapAt - tr.inStart) / Math.max(0.1, durSec * (tr.inn.rate || 1))) : 0.5;
+    const k0 = clamp01(fromK), durSec = (tr.dur / 1000) * (1 - k0);
+    if (!(durSec > 0.05)) return;
+    const N = Math.max(8, Math.round(65 * (1 - k0))), vO = new Float32Array(N), vI = new Float32Array(N);
     for (let i = 0; i < N; i++) {
-      const k = i / (N - 1);
-      const L = mixLevels(tr.style, k, k >= kSwapEst ? kSwapEst : null);
-      const dd = tr.doubleDrop ? doubleDropTrim(k, k >= kSwapEst ? kSwapEst : null) : 1;
+      const k = k0 + (1 - k0) * (i / (N - 1));
+      const L = mixLevels(tr.style, k, k >= kSwap ? kSwap : null);
+      const dd = tr.doubleDrop ? doubleDropTrim(k, k >= kSwap ? kSwap : null) : 1;
       vO[i] = (L.outVol ?? 0.8) * dd;
       vI[i] = (L.inVol ?? 0) * dd;
     }
-    chO.scheduleCurve('volume', vO, startAt, durSec);
-    chI.scheduleCurve('volume', vI, startAt, durSec);
+    if (!tr.released?.has(`${chO.index}:volume`)) chO.scheduleCurve('volume', vO, startAt, durSec);
+    if (!tr.released?.has(`${chI.index}:volume`)) chI.scheduleCurve('volume', vI, startAt, durSec);
+    tr.curveSwapK = kSwap;
+  }
+
+  /**
+   * The swap point is known now (`tr.kSwap`): when the fader curves were scheduled from an estimate that is off by
+   * more than a hair (a late start, the phase keeper's bends), schedule what is left of them again from the real one.
+   */
+  rescheduleFaderCurves(tr, k) {
+    if (tr.kSwap == null || tr.curveSwapK == null || Math.abs(tr.kSwap - tr.curveSwapK) <= 0.005) return;
+    const ctxT = this.engine.ctx?.currentTime;
+    if (Number.isFinite(ctxT) && k < 0.98) this.scheduleTransitionCurves(tr, ctxT, k, tr.kSwap);
+  }
+
+  /**
+   * Smooth bass swap (bass-swap.js): both decks' low bands cross on the audio clock over `tr.swapWidth` of the
+   * transition, centred on the phrase swap point `ahead` seconds from now. Scheduled a little before the window opens;
+   * a late tick schedules what is left of it. Returns false when the EQ cannot take an audio-clock curve (the per-tick
+   * levels then play the same shape).
+   */
+  scheduleSmoothSwap(tr, chO, chI, ctxT, ahead) {
+    const half = (tr.swapWidth * tr.dur / 1000) / 2;
+    const open = ctxT + ahead - half, close = ctxT + ahead + half, start = Math.max(ctxT, open);
+    if (!(close - start > 0.02)) return false;
+    const from = (start - open) / (close - open);
+    const law = (ch) => (typeof ch.eq?.gainFor === 'function' ? (v) => ch.eq.gainFor('eqLow', v) : undefined);
+    const curveIn = smoothSwapCurve(from, 1, 33, law(chI)).inn, curveOut = smoothSwapCurve(from, 1, 33, law(chO)).out;
+    const okIn = tr.released?.has(`${chI.index}:eqLow`) || chI.scheduleCurve('eqLow', curveIn, start, close - start);
+    const okOut = tr.released?.has(`${chO.index}:eqLow`) || chO.scheduleCurve('eqLow', curveOut, start, close - start);
+    if (okIn && okOut) return true;
+    chI.cancelAutomation?.('eqLow'); chO.cancelAutomation?.('eqLow');
+    return false;
   }
 
   stepTransition() {
@@ -1773,7 +1817,18 @@ export class AutoMix extends Emitter {
     const chO = this.engine.channels[tr.out.index], chI = this.engine.channels[tr.inn.index];
     if (tr.drop) return this.stepDrop(tr, chO, chI);
     const k = Math.min(1, (this.now() - tr.t0) / tr.dur);
-    if (tr.swapAt != null && tr.kSwap == null) {
+    if (tr.swapAt != null && tr.kSwap == null && tr.bassSwap === 'smooth') {
+      // smooth swap: the lows cross on the audio clock over a window centred on the phrase line; the other lanes switch
+      // to their after-the-swap shape when the centre is reached
+      const ctxT = this.engine.ctx?.currentTime, rate = tr.inn.rate || 1;
+      const ahead = (tr.swapAt - tr.inn.position) / rate, half = (tr.swapWidth * tr.dur / 1000) / 2;
+      if (tr.swapCentreK == null && Number.isFinite(ctxT) && ahead - half <= 0.15 && ahead > -half && tr.inn.playing) {
+        tr.swapCentreK = Math.min(1, k + ahead * 1000 / tr.dur);
+        tr.swapCurve = this.scheduleSmoothSwap(tr, chO, chI, ctxT, ahead);
+        tr.swapScheduledAt = ctxT + ahead;
+      } else if (tr.swapCentreK == null && (ahead <= -half || k >= 0.9)) tr.swapCentreK = k;
+      if (tr.swapCentreK != null && k >= tr.swapCentreK) { tr.kSwap = tr.swapCentreK; this.rescheduleFaderCurves(tr, k); }
+    } else if (tr.swapAt != null && tr.kSwap == null) {
       // the bass swap is scheduled on the audio clock a little ahead, so it lands exactly on the phrase line however
       // late this tick runs (P0.5)
       const ctxT = this.engine.ctx?.currentTime, rate = tr.inn.rate || 1;
@@ -1783,12 +1838,14 @@ export class AutoMix extends Emitter {
         chI.scheduleEq({ eqLow: 0 }, at); chO.scheduleEq({ eqLow: -1 }, at);
         tr.kSwap = Math.min(1, k + Math.max(0, ahead) * 1000 / tr.dur); tr.swapScheduledAt = at;
       } else if (ahead <= 0 || k >= 0.9) tr.kSwap = k;
+      if (tr.kSwap != null) this.rescheduleFaderCurves(tr, k);
     }
     if (tr.morph && !tr.morph.worklet && tr.out.isMaster !== false) { const v = tr.morph.from + (tr.morph.to - tr.morph.from) * ease(clamp01(k / 0.9)); if (Math.abs(v - (tr.out.tempo || 0)) > 0.01) tr.out.setTempo(v); }
     if (STEM_STYLES.has(tr.style)) { this.applyStemSwap(tr, k); if (k >= 1) this.finishTransition(); return; }
     if (tr.style === 'pingpong') return this.stepPingPong(tr, k, chO, chI);
     this.keepPhase(tr, k);
-    const L = dynamicMixLevels(tr.style, k, tr.kSwap, { out: tr.outFresh, inn: tr.inFresh, outPos: tr.out.position || 0, inPos: tr.inn.position || 0 });
+    const L = withBassSwap(dynamicMixLevels(tr.style, k, tr.kSwap, { out: tr.outFresh, inn: tr.inFresh, outPos: tr.out.position || 0, inPos: tr.inn.position || 0 }),
+      tr.style, k, { mode: tr.bassSwap, centre: tr.swapCentreK ?? tr.kSwap ?? tr.kSwapEst, width: tr.swapWidth, gainOf: chI.eq?.gainFor ? (v) => chI.eq.gainFor('eqLow', v) : undefined });
     if (tr.doubleDrop) { const f = doubleDropTrim(k, tr.kSwap); if (L.inVol != null) L.inVol *= f; if (L.outVol != null) L.outVol *= f; }
     if (tr.vocals === 'hold-in') {
       // incoming vocals wait for the swap (blend: the bass swap; other styles: 60 %), then trade places with the outgoing ones

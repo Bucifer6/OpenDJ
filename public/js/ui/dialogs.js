@@ -513,6 +513,7 @@ export class Dialogs {
       field('Transition length', sel(lengthValue(am), LENGTH_CHOICES, (v) => amSet(lengthPatch(v, app.settings.automix))), 'Auto picks the length of each transition from the tracks: the outgoing outro and incoming intro phrases, the BPM gap, energy change and key (4 to 32 bars, whole phrases). The automix queue shows the chosen length and why.'),
       el('label', { class: 'check' }, chk(am.varyStyles, (v) => amSet({ varyStyles: v })), ' Vary styles (alternate between styles that suit each transition)'),
       el('label', { class: 'check' }, chk(am.keepSync, (v) => amSet({ keepSync: v })), ' Beat-match transitions'),
+      field('Bass swap', sel(am.bassSwap === 'club' ? 'club' : 'smooth', [['smooth', 'Smooth (the lows cross over a bar or two)'], ['club', 'Club (one move on the phrase line, full kill)']], (v) => amSet({ bassSwap: v })), 'Smooth: both basslines cross along a gentle curve centred on the phrase line, over an eighth of the blend (at least a beat, at most 4 bars), and the deck giving up its bass keeps a little sub (-24 dB, not a kill). Club: the low knobs trade places in one move, like a DJ swapping on the 1.'),
       el('label', { class: 'check' }, chk(am.skipSilence, (v) => amSet({ skipSilence: v })), ' Skip silence at track ends'),
       el('label', { class: 'check' }, chk(am.shuffle, (v) => amSet({ shuffle: v })), ' Shuffle'),
       el('label', { class: 'check' }, chk(am.keySync, (v) => amSet({ keySync: v })), ' Fix key clashes with Key Sync'),

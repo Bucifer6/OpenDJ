@@ -14,6 +14,7 @@ import { planAdaptiveTransition } from './adaptive-dj.js';
 import { planTransition, incomingStart, DROP_STYLES, SWAP_STYLES, phraseSwapPoint } from './automix.js';
 import { renderTransition } from './automix-preview.js';
 import { echoBeatsFor } from './dj-styles.js';
+import { bassSwapMode, smoothSwapWidth } from './bass-swap.js';
 
 /** Bars of the incoming track rendered with each transition after it ends (holds echo / reverb tails). */
 export const POST_BARS = 2;
@@ -41,7 +42,7 @@ export function transitionSpan(plan, postBars = POST_BARS) {
  * A render plan (the shape AutoMix.previewPlan() returns, as renderTransition reads it) from a section-search
  * result. out / inn: structure info (library copies); outRate: the outgoing track's playback rate.
  */
-export function planFromAdaptive(out, inn, adaptive, outRate = 1) {
+export function planFromAdaptive(out, inn, adaptive, outRate = 1, { bassSwap } = {}) {
   const style = adaptive.style, drop = DROP_STYLES.has(style), timing = adaptive.timing;
   const outBpm = Number(out.bpm) || 0, inBpm = Number(inn.bpm) || 0;
   const innRate = drop || !outBpm || !inBpm ? 1 : nearestRatio(outBpm * outRate / inBpm);
@@ -52,6 +53,7 @@ export function planFromAdaptive(out, inn, adaptive, outRate = 1) {
   return {
     style, why: adaptive.why, begin: timing.begin, len, drop: drop ? timing.drop : null, end: drop ? timing.drop : timing.begin + len,
     inStart, kSwap, outRate, innRate, beatLen: outBpm ? 60 / outBpm : 0.5, echoBeats: echoBeatsFor(out, inn),
+    bassSwap: bassSwapMode(bassSwap), swapWidth: smoothSwapWidth(outBpm ? len / (60 / outBpm) : 64),
     gains: { out: Number(out.gain) || 0, inn: Number(inn.gain) || 0 },
     outTrack: { id: out.id, title: out.title }, inTrack: { id: inn.id, title: inn.title },
   };
@@ -63,7 +65,7 @@ export function planFromAdaptive(out, inn, adaptive, outRate = 1) {
  * transition (the live preview plan) to use when it fits. Returns one render plan per transition; the list stops
  * early when a pair cannot be planned after the previous transition.
  */
-export function planSet(tracks, { start = 0, entry = start, rate = 1, firstPlan = null, keepSync, doubleDrops } = {}) {
+export function planSet(tracks, { start = 0, entry = start, rate = 1, firstPlan = null, keepSync, doubleDrops, bassSwap } = {}) {
   const plans = [];
   let position = start, enteredAt = entry;
   for (let i = 0; i + 1 < tracks.length; i++) {
@@ -73,12 +75,12 @@ export function planSet(tracks, { start = 0, entry = start, rate = 1, firstPlan 
       && firstPlan.begin >= position - 1e-6) plan = firstPlan;
     if (!plan) {
       const a = planAdaptiveTransition(out, inn, { position, entry: enteredAt, rate: outRate, keepSync, doubleDrops });
-      if (a) plan = planFromAdaptive(out, inn, a, outRate);
+      if (a) plan = planFromAdaptive(out, inn, a, outRate, { bassSwap });
     }
     if (!plan) {
       // no usable section plan (e.g. no beat grid): a cut on the outgoing track's mix-out point
       const t = planTransition(out, 'cut', { transitionBeats: 32, skipSilence: true });
-      if (finite(t.drop) && t.begin >= position) plan = planFromAdaptive(out, inn, { style: 'cut', timing: t, inStart: incomingStart(inn), why: 'fallback cut' }, outRate);
+      if (finite(t.drop) && t.begin >= position) plan = planFromAdaptive(out, inn, { style: 'cut', timing: t, inStart: incomingStart(inn), why: 'fallback cut' }, outRate, { bassSwap });
     }
     if (!plan || plan.begin < position - 1e-6) break;
     plans.push(plan);
@@ -148,7 +150,7 @@ function upcomingSet(app, maxTracks) {
   const start = cur ? Math.max(0, cur.position || 0) : incomingStart(list[0]);
   let firstPlan = null;
   try { firstPlan = cur && !a.transition ? a.previewPlan() : null; } catch { firstPlan = null; }
-  return { tracks: list, start, entry: cur ? cur._autoMixEntry ?? start : start, rate: cur?.rate || 1, firstPlan, keepSync: a?.opts?.keepSync, doubleDrops: a?.opts?.doubleDrops === false ? false : undefined };
+  return { tracks: list, start, entry: cur ? cur._autoMixEntry ?? start : start, rate: cur?.rate || 1, firstPlan, keepSync: a?.opts?.keepSync, doubleDrops: a?.opts?.doubleDrops === false ? false : undefined, bassSwap: a?.opts?.bassSwap };
 }
 
 /**
