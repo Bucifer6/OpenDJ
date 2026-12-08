@@ -24,6 +24,20 @@ Mix on 2 or 4 decks with your own music from local folders, USB sticks, NAS shar
 
 **Check your download:** `SHA256SUMS.txt` lists the checksum of every file (`sha256sum -c SHA256SUMS.txt --ignore-missing`). Security problems: please report them privately, see `SECURITY.md`.
 
+### New in 0.7.2
+- **Smooth bass swap (new default).** In Automix blends, the two basslines now cross along a gentle curve centred on the phrase line. The curve covers an eighth of the blend: at least a beat, at most 4 bars. The deck giving up its bass keeps a little sub (-24 dB), so it is not a full kill. The headphone preview and set export play the same swap. The old one-move swap is still available: *Settings → Automix → Bass swap → Club*.
+- **Mid and high EQ moves keep running during the bass swap.** Before, holding one EQ band during the swap froze all three.
+- **Fader curves follow the real swap point.** When the swap point moves during a blend, the fader curves are rescheduled to match it.
+- **A track no longer starts a bar late.** A clock reading taken a few milliseconds before a bar line used to start the incoming track a whole bar late. It now counts as on the line.
+- **Smarter transition planning.**
+  - At least 10 s of the incoming track now plays after a blend.
+  - Long beat-matched blends are less likely when a beat grid is uncertain.
+  - Choosing the next track now also weighs loudness jumps, silence and big brightness changes where the two tracks meet. These reasons show in the explanation.
+- **Plan checks and transition reports.**
+  - Every planned transition is checked for tempo stretch (6 % for blends, 8 % for short swaps), length and level automation. In the set export, a plan that fails these checks becomes a cut, and the reason is recorded.
+  - Every live transition records a report: when it started compared with its plan, how far off the bar it started (in ms), and any fallback with its reason.
+- **For developers:** `scripts/eval-transitions.mjs` measures how planned transitions score across a library: phrase alignment, bass clash, key clash, energy step and vocal clash. It can compare two variants. `scripts/ab-transitions.mjs` renders blind A/B pairs of transitions and scores your answers.
+
 ### New in 0.7.1
 - Fixed building the mobile apps on Windows: `npm run mobile:sync` and `npm run mobile:android` no longer fail with `spawnSync npx.cmd EINVAL` on current Node versions.
 - Updated vulnerable archive and glob dependencies in the build tooling.
@@ -59,8 +73,3 @@ Mix on 2 or 4 decks with your own music from local folders, USB sticks, NAS shar
 - **Fixed desktop freezes (`Not Responding`) and Automix stalls on very large libraries (50,000+ tracks).** Fixed an ordering bug in `Library.updateTrack()` that triggered a full SQLite `replaceAll` instead of an incremental write on every analysed track, and keyed `tracks_fts` by `tracks.rowid` to replace O(N²) FTS5 table scans with O(log N) updates (a single track flush on 73k tracks drops from ~15 minutes to ~19 ms; existing `library.db` files migrate automatically on launch).
 - **Incremental single-track sync instead of full-library reloads.** Track analysis, play-count updates, stem readiness, and downloads now push targeted single-track SSE updates merged in-place in O(1) rather than reloading the entire `/api/tracks` collection over HTTP.
 - **Fast Smart Mix, Live Automix, and Suggestions at 70k+ scale.** Bounded candidate pools in `smartMix()` and `liveNext()`, added bounded top-K pre-selection to `suggestNext()`, throttled analysis-driven suggestion refreshes, cached banned-track lookups, and fixed `_startAutomix` to poll only the queued 60-track analysis batch.
-
-### New in 0.6.2
-- **Fixed audio-thread and long-session CPU spikes.** Replaced `MeterProcessor`'s unbounded loudness history with an O(1) LUFS histogram, added an exact Hölder-bound bypass for the 4× true-peak FIR filter and silent idle bypass, cached per-block effect worklet coefficients (`Reverb`, `Pitch`, `Comp`, `Ducker`, `ModDelay`, `Crush`, `Warmth`, `LFO`), and halved deck worklet IPC while stopping idle position traffic.
-- **2× faster track analysis and zero idle polling.** Sparse onset folding (`detectBpm` 4.9× faster, `detectElasticGrid` 1.8× faster), 2-for-1 real-FFT packing across vocal/bar/key analysis, and a 3× faster main-thread `onsetCurve` cut full track analysis time in half; Ableton Link timers, server SSE ticks, `Engine` rAF loops, drive scans (now non-blocking on Windows), and drawer/deck DOM updates now stay idle when unused.
-- **Reliability and layout polish.** Fixed a `NotSupportedError` race when Automix volume curves overlapped `setTargetAtTime`, fixed an undefined `modelMsg` reference in deck stem controls, and added CSS containment / memoization on the Loudness drawer and deck headers (4× fewer layouts with the Loudness drawer open).
