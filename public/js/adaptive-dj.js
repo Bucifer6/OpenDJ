@@ -15,6 +15,8 @@ export const MIN_PLAY = 0.6;
 export const MIN_PLAY_SECONDS = 90;
 /** Latest point (share of the incoming track) it may come in at, when its intro would clash. */
 export const MAX_CUE = 0.25;
+/** Seconds of the incoming track that must still play after the blend ends (less on a short track, never under 2). */
+export const MIN_IN_BODY = 10;
 const clamp = (x, lo, hi) => Math.max(lo, Math.min(hi, x));
 const endOf = (t) => Math.min(t.duration, finite(t.endTime) && t.endTime > 0 ? t.endTime : t.duration);
 const barOf = (t) => finite(t.bpm) && t.bpm > 0 ? 240 / t.bpm : 2;
@@ -138,6 +140,7 @@ export function planAdaptiveTransition(out, inn, opts = {}) {
   // The incoming track comes in on its intro / mix-in point, or a section start in its first quarter (MAX_CUE), so
   // most of it is still to come; never a section deep inside it.
   const home = incomingStart(inn);
+  const minInBody = Math.max(2, Math.min(MIN_IN_BODY, (inEnd - home) * 0.1));
   const cueLimit = Math.max(home, (inn.startTime || 0) + (inEnd - (inn.startTime || 0)) * (finite(opts.maxCue) ? clamp(opts.maxCue, 0, 1) : MAX_CUE));
   // landing cues (P1.3): start the incoming track whole phrases before its first main part, so that part lands
   // exactly where the outgoing track changes section (the classic "drop on the break")
@@ -191,7 +194,7 @@ export function planAdaptiveTransition(out, inn, opts = {}) {
     }
     const finish = drop ? timing.drop : timing.start + timing.len;
     const inSpan = drop ? 0 : timing.len * ratio / rate;
-    if (timing.begin < (dd ? earliestDD : earliest) - 1e-6 || finish > (looped ? exit : end) + EPS || cue + inSpan > inEnd - 2) continue;
+    if (timing.begin < (dd ? earliestDD : earliest) - 1e-6 || finish > (looped ? exit : end) + EPS || cue + inSpan > inEnd - minInBody) continue;
     if (looped && (drop || timing.begin > loopOut.end - 1e-6)) continue; // the loop must be playing before the music runs out
     // is beat-matching safe here (P0.4)? per-region beat confidence of both overlap windows
     let safety = 'long';

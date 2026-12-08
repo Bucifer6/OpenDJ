@@ -254,12 +254,16 @@ export function smartStartPoint(t) {
 export function barOffsetBeats(t, pos, start = null) {
   if (!t.bpm) return 0;
   const beat = 60 / t.bpm;
+  // a hair either side of a bar line counts as on it (5 ms): the clock read lands a few samples before the planned
+  // start or the downbeat as often as after it, and 3.9999 beats would start the incoming track a whole bar late
+  const snap = 0.005 / beat;
   if (start != null) {
     const late = (pos - start) / beat;
-    if (late >= 0 && late <= 4) return late;
+    if (late >= -snap && late <= 4) return late < snap ? 0 : late;
   }
   const anchor = t.downbeat ?? t.gridOffset ?? 0;
-  return ((((pos - anchor) / beat) % 4) + 4) % 4;
+  const off = ((((pos - anchor) / beat) % 4) + 4) % 4;
+  return off > 4 - snap || off < snap ? 0 : off;
 }
 
 /**

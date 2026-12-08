@@ -144,7 +144,7 @@ export function weightsFrom(s = PRESETS.balanced) {
   const h = clamp01(s.harmonic ?? 0.5), e = clamp01(s.energy ?? 0.5), v = clamp01(s.variety ?? 0.5);
   return {
     harmonic: 1 + 4 * h, bpm: 3, energy: 0.5 + 4 * e, genre: 0.4 + 1.6 * (1 - v), variety: 1 + 2 * v, phrase: 0.5,
-    familiarity: 1, vocal: 1, feedback: 1, vibe: 3,
+    familiarity: 1, vocal: 1, feedback: 1, vibe: 3, join: 1,
     artistWindow: 8, artistSoft: 15, recentHours: 2 + 6 * v,
   };
 }
@@ -379,6 +379,76 @@ function contextState(cur, ctx) {
   return st;
 }
 
+const ramp = (x, lo, hi) => (x <= lo ? 0 : x >= hi ? 1 : (x - lo) / (hi - lo));
+const finiteOr = (x, d = null) => (x != null && x !== '' && Number.isFinite(+x) ? +x : d);
+/** Loudness (LUFS after the track's gain) of the phrase that holds `at`, else of the whole track. */
+function levelAt(t, at, tail) {
+  const ph = Array.isArray(t.phrases) ? t.phrases.filter((p) => Number.isFinite(+p.lufs)) : [];
+  const g = finiteOr(t.gain, 0);
+  if (ph.length) {
+    const p = tail ? ph.filter((q) => +q.start < at).at(-1) ?? ph.at(-1) : ph.find((q) => +q.end > at) ?? ph[0];
+    return +p.lufs + g;
+  }
+  const l = finiteOr(t.lufs);
+  return l == null ? null : l + g;
+}
+/** Mean spectral centroid of the bars in [a, b), null without bar features. */
+function brightness(t, a, b) {
+  const bf = Array.isArray(t.barFeatures) ? t.barFeatures : null;
+  if (!bf?.length) return null;
+  let s = 0, n = 0;
+  for (const bar of bf) if (bar.start < b && bar.end > a && Number.isFinite(+bar.centroid)) { s += +bar.centroid; n++; }
+  return n ? s / n : null;
+}
+
+/**
+ * How well the end of `cur` joins the start of `cand`, from the analysis (null when it has nothing to say):
+ * - loudness: the incoming part's level after gain against the outgoing outro's. A rise costs from 1.5 dB (full at
+ *   9 dB), a drop from 3 dB (full at 15 dB): a little more energy is welcome, a hole in the floor is not;
+ * - silence: seconds with no music at the join (the outgoing tail plus the incoming lead-in), from 1.5 s, full at 8 s;
+ * - brightness: the spectral centroid of the outgoing last 8 bars against the incoming first 8, from a ratio of 1.6,
+ *   full at 3.
+ * @returns {{ value: number, loudDb: number|null, silence: number|null, bright: number|null, why: string[] } | null}
+ */
+export function joinFit(cur, cand) {
+  if (!cur || !cand) return null;
+  const why = [];
+  let value = 0, said = false;
+  const outEnd = finiteOr(cur.mixOut) ?? finiteOr(cur.endTime) ?? finiteOr(cur.duration);
+  const inStart = finiteOr(cand.mixIn) ?? finiteOr(cand.startTime, 0);
+  let loudDb = null;
+  if (outEnd != null) {
+    const a = levelAt(cur, outEnd - 0.5, true), b = levelAt(cand, inStart + 0.5, false);
+    if (a != null && b != null) {
+      loudDb = b - a; said = true;
+      const cost = loudDb > 0 ? ramp(loudDb, 1.5, 9) : ramp(-loudDb, 3, 15);
+      value -= cost;
+      if (cost >= 0.3) why.push(`${loudDb > 0 ? 'jumps' : 'drops'} ${Math.abs(Math.round(loudDb))} dB at the join`);
+    }
+  }
+  let silence = null;
+  const dur = finiteOr(cur.duration), end = finiteOr(cur.endTime), st = finiteOr(cand.startTime);
+  if (dur != null && end != null && st != null && cur.mixOut == null && cand.mixIn == null) {
+    silence = Math.max(0, dur - end) + Math.max(0, st); said = true;
+    const cost = ramp(silence, 1.5, 8) * 0.6;
+    value -= cost;
+    if (cost >= 0.2) why.push(`${Math.round(silence)} s of silence at the join`);
+  }
+  let bright = null;
+  if (outEnd != null) {
+    const bpmA = finiteOr(cur.bpm), bpmB = finiteOr(cand.bpm);
+    const ba = brightness(cur, outEnd - 8 * (bpmA ? 240 / bpmA : 4), outEnd), bb = brightness(cand, inStart, inStart + 8 * (bpmB ? 240 / bpmB : 4));
+    if (ba > 0 && bb > 0) {
+      bright = Math.max(ba, bb) / Math.min(ba, bb); said = true;
+      const cost = ramp(bright, 1.6, 3) * 0.5;
+      value -= cost;
+      if (cost >= 0.2) why.push(`${bb > ba ? 'brighter' : 'darker'} sound at the join`);
+    }
+  }
+  if (!said) return null;
+  return { value: Math.max(-1.5, value) + (value === 0 ? 0.2 : 0), loudDb, silence, bright, why };
+}
+
 /**
  * Score a candidate next track. Higher is better.
  * ctx: {
@@ -499,6 +569,9 @@ export function scoreTransition(cur, cand, ctx = {}) {
   const vd = vocalDensity(cand);
   if (vd != null && st.vocalRun >= 3) parts.vocal = vd > VOCAL_HEAVY ? -1.5 : vd < VOCAL_BREATHER ? 0.5 : 0;
 
+  // the join itself: loudness step, silence and brightness where the two records meet
+  parts.join = cur ? joinFit(cur, cand)?.value ?? 0 : 0;
+
   // party controls: vibe lock, skip feedback (and a context reset after 2 skips in 4 tracks)
   parts.vibe = 0;
   if (ctx.vibeLock && cur) {
@@ -515,7 +588,7 @@ export function scoreTransition(cur, cand, ctx = {}) {
   }
 
   let score = W.harmonic * parts.harmonic + W.bpm * parts.bpm + W.energy * parts.energy + W.genre * parts.genre + W.variety * parts.variety + W.phrase * parts.phrase
-    + (W.tempoArc ?? 1) * parts.tempoArc + (W.familiarity ?? 1) * parts.familiarity + (W.vocal ?? 1) * parts.vocal + (W.feedback ?? 1) * parts.feedback + (ctx.vibeLock ? W.vibe ?? 3 : 0) * parts.vibe;
+    + (W.tempoArc ?? 1) * parts.tempoArc + (W.familiarity ?? 1) * parts.familiarity + (W.vocal ?? 1) * parts.vocal + (W.feedback ?? 1) * parts.feedback + (W.join ?? 1) * parts.join + (ctx.vibeLock ? W.vibe ?? 3 : 0) * parts.vibe;
   if (ctx.banned && asSetCached(ctx.banned).has(cand.id)) { parts.banned = true; score -= 1e6; }
   return { score, parts, target };
 }
@@ -558,6 +631,7 @@ export function explain(cur, cand, ctx) {
     const vd = vocalDensity(cand);
     if (st.vocalRun >= 2 && vd != null && vd < VOCAL_BREATHER) bits.push('vocal breather');
     if (parts.artistGap != null && parts.artistGap <= (ctx.weights?.artistSoft ?? 15)) bits.push(`artist gap ${parts.artistGap}`);
+    if (parts.join < -0.3) bits.push(...(joinFit(cur, cand)?.why || []));
     if (parts.sameSong) bits.push('same song as an earlier track');
     if (parts.reset > 0) bits.push('fresh direction after skips');
     else if (parts.feedback < -0.3) bits.push('skip feedback');
