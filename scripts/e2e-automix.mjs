@@ -119,7 +119,10 @@ try {
     const am = window.opendj.automix;
     window.__adaptiveOriginal = new Map();
     for (const d of [am.current, am.other(am.current)]) {
-      window.__adaptiveOriginal.set(d.track.id, window.opendj.library.track(d.track.id));
+      // a copy, not the library's own object: the app merges every server track event into that object in place
+      // (LibraryUI.updateTrack), so a live reference would pick up the fake values below and "restore" them
+      const ref = window.opendj.library.track(d.track.id);
+      window.__adaptiveOriginal.set(d.track.id, { ref, copy: structuredClone(ref) });
       d.bpm = 120; d.gridOffset = 0;
       d.track = { ...d.track, bpm: 120, bpmConfidence: 1, key: '8A', mixIn: 0, mixOut: 64, downbeat: 0,
         phrases: Array.from({ length: 4 }, (_, i) => ({ start: i * 16, end: (i + 1) * 16, type: i === 0 ? 'intro' : 'breakdown', energy: 0.6 })),
@@ -140,15 +143,25 @@ try {
   const heard = await page.evaluate(() => window.__adaptiveHeard);
   check(heard.style === adaptivePlan.style && Math.abs(heard.cue - adaptivePlan.cue) < 0.25, `real deck transport follows the selected adaptive cue (${JSON.stringify({ heard, plan: adaptivePlan })})`);
   await page.waitForFunction(() => !window.opendj.automix.transition, null, { timeout: 40000 });
-  await page.evaluate(async () => {
+  const restored = await page.evaluate(async () => {
     const app = window.opendj; app.automix.stop();
     for (const d of app.engine.decks.slice(0, 2)) d.pause();
-    for (const [id, track] of window.__adaptiveOriginal) {
-      app.library.tracks.set(id, track);
-      await fetch(`/api/tracks/${id}`, { method: 'PATCH', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(track) });
+    const FAKED = ['bpm', 'bpmConfidence', 'key', 'mixIn', 'mixOut', 'downbeat', 'phrases'], pick = (t) => JSON.stringify(FAKED.map((k) => t?.[k] ?? null));
+    const out = [];
+    for (const [id, { ref, copy }] of window.__adaptiveOriginal) {
+      // the library's own object back in place (the rows of the track list still point at it), with its analysed values
+      for (const k of Object.keys(ref)) if (!(k in copy)) delete ref[k];
+      Object.assign(ref, structuredClone(copy));
+      app.library.tracks.set(id, ref);
+      const saved = await (await fetch(`/api/tracks/${id}`, { method: 'PATCH', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ ...Object.fromEntries(FAKED.map((k) => [k, null])), ...copy }) })).json();
+      out.push({ title: copy.title, bpm: copy.bpm, page: pick(app.library.track(id)) === pick(copy), server: pick(saved) === pick(copy) });
     }
     app.settings.automix = window.__adaptiveSaved.automix; app.settings.mixLearning = window.__adaptiveSaved.learning;
+    return out;
   });
+  // the sections below pick tracks by their analysed BPM: a track left at the fake 120 BPM would be beat-matched on a
+  // grid that is not its own
+  check(restored.length === 2 && restored.every((r) => r.page && r.server && r.bpm !== 120), `the two tracks are back to their analysed tempo and mix points (${restored.map((r) => `${r.title} ${r.bpm} BPM`).join(', ')})`);
 
   // empty decks: automix would otherwise start with the tracks left on them (tested in A2)
   const ejectDecks = () => page.evaluate(() => { for (const d of window.opendj.engine.decks.slice(0, 2)) { d.pause(); d.eject(); } });
