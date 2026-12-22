@@ -24,6 +24,9 @@ Mix on 2 or 4 decks with your own music from local folders, USB sticks, NAS shar
 
 **Check your download:** `SHA256SUMS.txt` lists the checksum of every file (`sha256sum -c SHA256SUMS.txt --ignore-missing`). Security problems: please report them privately, see `SECURITY.md`.
 
+### New in 0.7.6
+- **Automix: the playing track no longer cuts out as a mix starts.** Now and then the outgoing track went silent the moment a transition began and stayed silent until it ended, or the incoming track could come in at full level at once instead of fading in. The cause was a timing race in how fader moves were handed to the browser's audio engine; a stress test hit it in about 3 of 100 fades. Fader and bass-swap moves are now scheduled differently, and the same test no longer finds a single faulty fade.
+
 ### New in 0.7.5
 - **Security and dependency updates.** The mobile app moves to Capacitor 9.2.0, which only accepts native bridge calls from the app's own main frame (security fix GHSA-7h4g-wwcm-g79w), frees the Android WebView when the app is closed and rounds safe-area insets up instead of cutting them off. The file picker and keep-awake plugins move to their Capacitor 9 releases (9.0.0); on Android, picked files are now read off the main thread.
 - The desktop app moves to Electron 45.7.0 (fixes backported from Chromium, V8, ANGLE, Skia and WebRTC, and faster script loading from the code cache).
@@ -73,8 +76,3 @@ Mix on 2 or 4 decks with your own music from local folders, USB sticks, NAS shar
 ### New in 0.6.7
 - **Fixed regressions in MCP remote control, DVS needle lift, and Automix transition preview.** Enabling MCP after launch now registers and receives commands on the shared SSE stream; lifting the DVS needle reliably stops deck playback once velocity drops to zero; and the Automix transition preview playhead tracks live position again.
 - **Fixed idle audio suspend edge cases, media-server config cache keys, and LibraryUI row patches.** Idle `AudioContext` suspension now respects active microphone, hot-cue previews, and sampler pads with a 2-minute grace window; `Channel.setActive()` isolates each audio-node connect/disconnect; `Deck` releases `onsetCurve` decode buffers cleanly; remote media-server config changes invalidate cached providers properly; and `LibraryUI` row updates now patch duplicate and cloned session rows reliably.
-
-### New in 0.6.6
-
-- Fixed frozen waveforms, BPM displays and clocks on visible decks in desktop and compact landscape layouts.
-- Cached tracks can play while optional analysis loads, and master selection stays with a ready deck.

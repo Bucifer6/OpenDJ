@@ -199,10 +199,12 @@ export class Channel extends Emitter {
     if (!values || values.length < 2 || !Number.isFinite(dur) || !(dur > 0.005)) return false;
     const t = Math.max(this.ctx.currentTime, Number.isFinite(Number(startAt)) ? Number(startAt) : this.ctx.currentTime);
     const n = values.length;
-    const cancel = (param) => {
-      if (typeof param.cancelAndHoldAtTime === 'function') param.cancelAndHoldAtTime(t);
-      else param.cancelScheduledValues(t);
-    };
+    // Not cancelAndHoldAtTime: its hold event at `t` and the curve that starts at `t` race the audio thread in
+    // Chromium. When a block is rendered between the two calls (or `t` is only milliseconds ahead) the hold lands
+    // after the curve's start and cancels it, and the param jumps to the curve's last value: a fade-out cut the
+    // playing track to silence as the mix began. Removing what is scheduled from `t` on needs no hold, since the
+    // curve itself sets the value from `t`; anything scheduled before `t` keeps running until then.
+    const cancel = (param) => param.cancelScheduledValues(t);
     if (key === 'volume') {
       const curve = new Float32Array(n);
       for (let i = 0; i < n; i++) curve[i] = faderGain(clamp(Number.isFinite(values[i]) ? values[i] : 0, 0, 1), 'log');
