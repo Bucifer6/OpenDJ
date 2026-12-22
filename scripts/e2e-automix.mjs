@@ -119,7 +119,9 @@ try {
     const am = window.opendj.automix;
     window.__adaptiveOriginal = new Map();
     for (const d of [am.current, am.other(am.current)]) {
-      window.__adaptiveOriginal.set(d.track.id, window.opendj.library.track(d.track.id));
+      // a copy, not the library's own object: the app merges every server update into its track objects in place
+      // (LibraryUI.updateTrack, also into the visible rows), so a kept reference would pick up the fake values below
+      window.__adaptiveOriginal.set(d.track.id, { ...window.opendj.library.track(d.track.id) });
       d.bpm = 120; d.gridOffset = 0;
       d.track = { ...d.track, bpm: 120, bpmConfidence: 1, key: '8A', mixIn: 0, mixOut: 64, downbeat: 0,
         phrases: Array.from({ length: 4 }, (_, i) => ({ start: i * 16, end: (i + 1) * 16, type: i === 0 ? 'intro' : 'breakdown', energy: 0.6 })),
@@ -140,15 +142,20 @@ try {
   const heard = await page.evaluate(() => window.__adaptiveHeard);
   check(heard.style === adaptivePlan.style && Math.abs(heard.cue - adaptivePlan.cue) < 0.25, `real deck transport follows the selected adaptive cue (${JSON.stringify({ heard, plan: adaptivePlan })})`);
   await page.waitForFunction(() => !window.opendj.automix.transition, null, { timeout: 40000 });
-  await page.evaluate(async () => {
+  const restored = await page.evaluate(async () => {
     const app = window.opendj; app.automix.stop();
     for (const d of app.engine.decks.slice(0, 2)) d.pause();
+    const out = [];
     for (const [id, track] of window.__adaptiveOriginal) {
       app.library.tracks.set(id, track);
-      await fetch(`/api/tracks/${id}`, { method: 'PATCH', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(track) });
+      const saved = await (await fetch(`/api/tracks/${id}`, { method: 'PATCH', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(track) })).json();
+      out.push({ title: track.title, bpm: track.bpm, server: saved.bpm, downbeat: track.downbeat, serverDownbeat: saved.downbeat });
     }
     app.settings.automix = window.__adaptiveSaved.automix; app.settings.mixLearning = window.__adaptiveSaved.learning;
+    return out;
   });
+  // the sections below mix these tracks by their real tempo and grid
+  check(restored.length === 2 && restored.every((r) => r.bpm !== 120 && r.server === r.bpm && r.downbeat > 0 && r.serverDownbeat === r.downbeat), `the two tracks have their real analysis back (${restored.map((r) => `${r.title} ${r.bpm} BPM`).join(', ')})`);
 
   // empty decks: automix would otherwise start with the tracks left on them (tested in A2)
   const ejectDecks = () => page.evaluate(() => { for (const d of window.opendj.engine.decks.slice(0, 2)) { d.pause(); d.eject(); } });

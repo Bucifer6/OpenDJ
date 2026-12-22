@@ -227,3 +227,32 @@ test('Error handling & recovery: corrupt library.db quarantine, search fallback,
   assert.equal(ch.scheduleCurve('volume', [1, 0], 10, 2), false, 'returns false cleanly on Web Audio overlap error');
   assert.equal(ch.scheduleCurve('volume', [1], 10, 2), false, 'rejects curve with <2 points');
 });
+
+test('Channel.scheduleCurve starts a curve without a separate hold event at the same time', async () => {
+  const { Channel } = await import('../public/js/audio/engine.js');
+  // cancelAndHoldAtTime(now) after a setTargetAtTime puts a hold event at `now`; when the audio thread renders a block
+  // before setValueCurveAtTime(curve, now) arrives, Chromium moves that hold past the curve's start and it cancels the
+  // curve: the fader jumps to the curve's last value (the outgoing track cuts out as an automix transition starts).
+  const param = () => {
+    const calls = [];
+    return {
+      value: 0.64, calls,
+      cancelAndHoldAtTime(t) { calls.push(['cancelAndHoldAtTime', t]); },
+      cancelScheduledValues(t) { calls.push(['cancelScheduledValues', t]); },
+      setValueAtTime(v, t) { calls.push(['setValueAtTime', t]); },
+      setValueCurveAtTime(curve, t, dur) { calls.push(['setValueCurveAtTime', t, dur, curve.length]); },
+    };
+  };
+  const ch = Object.create(Channel.prototype);
+  ch.ctx = { currentTime: 10 };
+  ch.pst = { fader: {}, postFader: {} };
+  ch.fader = { gain: param() }; ch.postFader = { gain: param() };
+  const low = param();
+  ch.eq = { bands: { low: { gain: low }, mid: { gain: param() }, high: { gain: param() } } };
+  assert.equal(ch.scheduleCurve('volume', [0.8, 0.4, 0], 9.99, 2), true); // a start time just passed: from now
+  assert.equal(ch.scheduleCurve('eqLow', [0, -0.5, -1], 10.5, 1), true);
+  for (const [name, p, at, dur] of [['fader', ch.fader.gain, 10, 2], ['postFader', ch.postFader.gain, 10, 2], ['low band', low, 10.5, 1]]) {
+    assert.deepEqual(p.calls, [['cancelScheduledValues', at], ['setValueCurveAtTime', at, dur, 3]], `${name}: later events removed, then only the curve`);
+  }
+  assert.ok(ch._autoHold.volume > 12 && ch._autoHold.eqLow >= 11.5, 'the curve owns its lane until it ends');
+});
