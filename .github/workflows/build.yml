@@ -135,7 +135,7 @@ jobs:
       # the release page says what changed in this release only (introduction + its "New in" section), not the history
       - name: Release notes for this version
         run: node scripts/release-notes.mjs "${{ inputs.release_tag || github.ref_name }}" > "$RUNNER_TEMP/release-notes.md"
-      - uses: softprops/action-gh-release@76df9a0d4636bcedaa4271df5a97749b18adabf5 # v3.0.6
+      - uses: softprops/action-gh-release@b8fc24e13ab96efed5a0dd7ec0e96411a26065e3 # v3.1.0
         with:
           files: artifacts/*
           body_path: ${{ runner.temp }}/release-notes.md
