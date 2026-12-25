@@ -42,7 +42,7 @@
     "@capacitor/ios": "^9.2.0",
     "@capacitor/share": "^9.0.0",
     "@capawesome/capacitor-file-picker": "^9.0.0",
-    "electron": "^45.7.0",
+    "electron": "^45.8.2",
     "electron-builder": "^26.18.0",
     "esbuild": "^0.28.2",
     "playwright": "1.66.0"
